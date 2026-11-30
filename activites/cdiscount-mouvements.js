@@ -1,18 +1,16 @@
 // ENT-2.1 — Cdiscount, séance « Le stock raconte ». Première séance de l'environnement
 // Cdiscount (C1.6, suivi des stocks et inventaire, 1L).
 //
-// Guidage : une commande a été annulée ce matin (rayon vide, site « en stock »). L'élève lit le
-// stock et ses mouvements, relie chaque mouvement à son document, recalcule le stock d'inventaire
-// et compare chaque document à son mouvement jusqu'au constat de casse mal saisi. Il répond par
-// écrit à la cheffe d'équipe ; les jalons lisent sa réponse. Détail et données :
-// `contenus/cdiscount-mouvements.js`.
+// Guidage : une commande a été annulée ce matin (rayon vide, site « en stock »). L'élève relève le stock des
+// écouteurs, compare chacun des six papiers de la semaine (bon de réception, bons de préparation, bon de retour
+// client, constat de casse) à son mouvement dans l'onglet Mouvements, sur une fiche d'enquête à cases, et trouve le
+// constat de casse mal saisi. Détail et données : `contenus/cdiscount-mouvements.js`.
 //
-// Recadrée le 03/10/2026 (brief `docs/briefs/ENT-2.1-recadrage.md`) : six jalons au lieu de cinq,
-// commande annulée, « Stock trouvé » sur le stock réel, niveau confirmé (trois documents de plus).
-// Livrée fermée (`ouverture: 'prof'`, demandé dans `docs/decisions.md`) : Tristan la rouvre lui-même
-// dans « Conduite de séance » après l'avoir essayée.
+// Simplifiée le 30/11/2026 (décision de Tristan : la séance n'avait pas fonctionné en classe) : six papiers au
+// lieu de douze, fiche à cases au lieu d'une réponse de sept lignes, trois étapes. Recadrage précédent : brief
+// `docs/briefs/ENT-2.1-recadrage.md` (03/10/2026).
 //
-// Trame élève et corrigé : déposés par Cowork, branchés le 04/10/2026 (brief `docs/briefs/CDISCOUNT-trames-eleve.md`).
+// Trame élève et corrigé : `outils/trame-cdiscount-mouvements.py` (réécrite le 30/11/2026 pour la fiche).
 
 import { seanceEntreprise } from '../core/types/seance-entreprise.js';
 import * as CDISCOUNT from '../contenus/cdiscount.js';
@@ -25,7 +23,7 @@ const s = seanceEntreprise(CDISCOUNT, SEANCE, {
   // Compétences et temps pédagogique : voir core/competences.js.
   competences: ['C1.6'],
   temps: 'guidage',
-  // Volume déclaré (`claude/prepalog-montee-en-competences.md`) : guidage = peu d'opérations.
+  // Volume déclaré (`claude/prepalog-montee-en-competences.md`) : guidage = peu d'opérations (1 article, 6 papiers).
   volume: SEANCE.VOLUME,
   bareme: 20,           // jalons pondérés, somme des poids = 20 (règle du 10/10/2026)
   // Chaque séance Cdiscount a sa propre base (une journée différente à l'entrepôt) : l'élève
@@ -34,10 +32,6 @@ const s = seanceEntreprise(CDISCOUNT, SEANCE, {
   trame: 'cdiscount-mouvements',
   pret: true,
   ouverture: 'prof',
-}, {
-  // Les écrans de données du menu (05/10/2026) : ceux dont la séance se sert, et au moindre doute on les garde.
-  menu: ['commandes', 'receptions', 'stock', 'catalogue', 'console'],
-  exercice: SEANCE.EXERCICE,
-});
+}, SEANCE.OPTIONS);   // menu (Stock et Commandes), papiers à gauche de la fiche, fiche d'enquête
 export const meta = s.meta;
 export const rendre = s.rendre;

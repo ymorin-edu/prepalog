@@ -12,9 +12,10 @@ l'ouverture (J-1 = la veille). Quand le niveau « confirmé » change une répon
 """
 
 # --------------------------------------------------------------------------------- ENT-2.1
-# Stock d'inventaire 4 ; réception REC-26-0415 (+10) ; six commandes à écouteurs ; retour RET-26-0091 (+1) ;
-# casse DEM-26-0027 saisie −1 pour 2 constatés ; stock actuel 1 ; CMD-731602 annulée, sans mouvement.
-# Confirmé : + REC-26-0409 (+6, J-7 14 h), CMD-731420 (−3, J-6), CMD-731515 (−3, J-4) : somme nulle.
+# Simplifiée le 30/11/2026 : un seul article qui bouge (ECO-BT-01). Inventaire 2 ; BP-731402 (−2, J-6) ;
+# REC-26-0415 (+6, J-5) ; RET-26-0091 (+1, J-4) ; DEM-26-0027 (constat 2, saisi −1, J-3) ; BP-731530 (−3, J-3) ;
+# BP-731578 (−2, J-1) ; stock actuel 1 (réel 0) ; CMD-731602 annulée, sans mouvement.
+# Confirmé : REC-26-0415 à +9 et BP-731515 (−3, J-4) en plus ; stock actuel, casse et écart inchangés.
 ENT_2_1 = {
  "En quelle année Cdiscount": {"rep": "1998.", "note": "Source : Wikipédia, article « Cdiscount » (relu le 04/10/2026) : fondée en 1998 à Bordeaux par Hervé, Christophe et Nicolas Charle."},
  "Dans quelle ville a-t-elle été fondée": {"rep": "Bordeaux (Gironde).", "note": "Même source. Le siège est toujours à Bordeaux."},
@@ -30,112 +31,30 @@ ENT_2_1 = {
    ["Quelle commande a été annulée ce matin (numéro) ?", "CMD-731602 (Mme Moreau)"],
    ["Référence de l'article commandé", "ECO-BT-01 (écouteurs sans fil Bluetooth)"],
    ["Ce que le préparateur a trouvé à l'emplacement", "L'emplacement A-02-1 vide"],
-   ["Combien d'articles le système dit-il qu'il en reste ?", "1 (« il en reste un »)"],
-   ["Date du dernier inventaire de l'allée", "Il y a 7 jours (la date est écrite dans le message)"],
-   ["Combien de lignes doit contenir ta réponse complète ?", "7"],
- ], "note": "La date d'inventaire est calculée à l'ouverture : J-7. Le message dit « il en reste un » en toutes lettres : c'est l'énoncé, l'élève le vérifie à l'étape 3."},
+   ["Combien de papiers ont fait bouger le stock des écouteurs ?", "6 (un bon de réception, 3 bons de préparation, un bon de retour client, un constat de casse)"],
+ ], "note": "Confirmé : 7 papiers (4 bons de préparation)."},
  "Le système dit qu'il reste des écouteurs": {"pistes": [
    "Une erreur de saisie, un article cassé ou perdu sans être enregistré, un vol, un article rangé ailleurs.",
-   "Question de prévision : toute hypothèse est recevable ; on y revient à l'étape 6."]},
- "T: Où as-tu lu le stock ? | Stock actuel": {"lignes": [
-   ["Écran « Stock »", "1"],
-   ["Console", "1 (.getstock ECO-BT-01 : « 1 article », statut « Faible »)"],
- ], "note": "Code d'accès de l'écran Stock : donné par l'enseignant (STOCK24 sur la page d'essai). Confirmé : 1 aussi."},
- "Ce nombre te dit-il comment le stock": {"pistes": [
-   "Non : 1 ne dit ni ce qui est entré, ni ce qui est sorti, ni pourquoi. Il faut les mouvements.",
-   "Et il ne dit pas si ce 1 est vrai : le préparateur a trouvé le rayon vide."]},
- "T: Date | Document (Origine) | Entrée | Sortie | Stock après": {"lignes": [
-   ["Dernier inventaire (J-7)", "Inventaire", "", "", "4 (trouvé à l'étape 7)"],
-   ["J-6, 15 h 30", "BP-731402", "", "2", "2"],
-   ["J-5, 10 h 00", "REC-26-0415", "10", "", "12"],
-   ["J-4, 11 h 00", "BP-731488", "", "1", "11"],
-   ["J-4, 16 h 45", "RET-26-0091", "1", "", "12"],
-   ["J-3, 9 h 30", "DEM-26-0027", "", "1", "11"],
-   ["J-3, 14 h 00", "BP-731530", "", "3", "8"],
-   ["J-2, 10 h 15", "BP-731561", "", "3", "5"],
-   ["J-1, 9 h 36", "BP-731578", "", "2", "3"],
-   ["J-1, 15 h 12", "BP-731590", "", "2", "1"],
- ], "note": "9 mouvements (la fiche imprime 13 lignes vides). L'écran met le plus récent en haut. Confirmé : 12 mouvements — en plus REC-26-0409 (J-7, 14 h, +6 → 10), BP-731420 (J-6, 11 h, −3 → 7, avant BP-731402 qui laisse alors 5), BP-731515 (J-4, 13 h 30, −3) ; le stock actuel reste 1."},
- "Regarde la colonne « Type »": {"pistes": [
-   "Il n'y a pas que des réceptions et des préparations : un retour client (une entrée) et une casse (une sortie).",
-   "Une entrée n'est pas toujours un achat, une sortie n'est pas toujours une vente."]},
- "T: Type de mouvement | Où je retrouve": {"lignes": [
-   ["Entrée : réception", "Menu « Réceptions »"],
-   ["Sortie : préparation", "Menu « Commandes » (BP-… = CMD-… aux mêmes chiffres)"],
-   ["Entrée : retour client", "Messagerie (Service retours)"],
-   ["Sortie : casse", "Messagerie (Kevin Larrieu, cariste)"],
- ]},
- "T: N° de réception | Fournisseur": {"lignes": [
-   ["REC-26-0415", "Sonoria", "oui", "10"],
-   ["REC-26-0412", "Kabeo", "non (câbles, chargeurs, batteries)", "—"],
- ], "note": "Piège : REC-26-0412 est bien de la semaine mais sans écouteurs. Confirmé : aussi REC-26-0409, Sonoria, oui, 6. Quatre lignes imprimées pour ne pas donner le nombre."},
- "T: Bon de ta fiche (BP-…) | Commande (CMD-…)": {"lignes": [
-   ["BP-731402", "CMD-731402", "Léa Guérin", "2"],
-   ["BP-731488", "CMD-731488", "Enzo Lacoste", "1"],
-   ["BP-731530", "CMD-731530", "Emma Simon", "3"],
-   ["BP-731561", "CMD-731561", "Jade Darrieux", "3"],
-   ["BP-731578", "CMD-731578", "Chloé Laffitte", "2"],
-   ["BP-731590", "CMD-731590", "Maxime Fournier", "2"],
- ], "note": "Six commandes (confirmé : huit, avec CMD-731420 et CMD-731515, 3 chacune). CMD-731455 et CMD-731545 n'ont pas d'écouteurs : elles ne sont pas sur la fiche. Noms des clients relevés sur la page d'essai (même base pour tous)."},
- "Dans la liste « Commandes », quel est le statut": {"rep": "Annulée (CMD-731602, Clara Moreau).", "note": "L'écran de la commande dit : « Annulée le … à 7 h 24 — Rupture : emplacement A-02-1 vide à la préparation »."},
- "Cette commande a-t-elle fait bouger le stock": {"rep": "Non : aucun mouvement BP-731602 dans la liste ; son bon dit « Stock trouvé 0 », « À préparer 0 », « Rupture ».", "note": "C'est le piège du jalon 3 : la citer sur la ligne « Commandes » rend le jalon faux."},
- "T: Document (n°) | De qui ?": {"lignes": [
-   ["RET-26-0091", "Service retours", "Un client (commande CMD-731402) renvoie 1 paire neuve, emballage intact, remise en rayon A-02-1", "Entrée"],
-   ["DEM-26-0027", "Kevin Larrieu, cariste", "Un carton tombé du chariot en allée A-02 : 2 boîtiers écrasés, mis au rebut, « saisi sur le terminal »", "Sortie"],
- ], "note": "Ces deux messages arrivent après le premier envoi « Stock actuel : … » (juste ou faux)."},
- "Parmi les mouvements de ta fiche, lesquels ne sont ni un achat": {"pistes": [
-   "Le retour client : une entrée sans achat ; l'article revient en rayon.",
-   "La casse : une sortie sans vente ; l'article est jeté.",
+   "Question de prévision : toute hypothèse est recevable ; on y revient à l'étape 4."]},
+ "Stock actuel des écouteurs ECO-BT-01": {"rep": "1.", "note": "Code d'accès de l'écran Stock : donné par l'enseignant (STOCK24 sur la page d'essai). Confirmé : 1 aussi."},
+ "T: Papier (nom et numéro) | Sur le papier": {"lignes": [
+   ["Bon de préparation BP-731402", "2", "−2 (ou 2)", "oui"],
+   ["Bon de réception REC-26-0415", "6", "6", "oui"],
+   ["Bon de retour client RET-26-0091", "1", "1", "oui"],
+   ["Constat de casse DEM-26-0027", "2", "−1 (ou 1)", "non"],
+   ["Bon de préparation BP-731530", "3", "−3 (ou 3)", "oui"],
+   ["Bon de préparation BP-731578", "2", "−2 (ou 2)", "oui"],
+ ], "note": "Dans l'ordre des onglets (du plus ancien au plus récent). Le signe des mouvements ne compte pas dans la fiche. Sept lignes imprimées pour ne pas donner le nombre. Confirmé : réception 9 et 9, et Bon de préparation BP-731515, 3 et −3, oui."},
+ "Parmi ces papiers, lesquels ne sont ni un achat ni une vente": {"pistes": [
+   "Le bon de retour client : une entrée sans achat ; l'article revient en rayon.",
+   "Le constat de casse : une sortie sans vente ; l'article est jeté.",
    "Valoriser l'élève qui ajoute qu'il faut donc lire le type, pas seulement le signe."]},
- "T: Document | Quantité écrite sur le document": {"lignes": [
-   ["BP-731402 (CMD-731402)", "2", "2", "oui"],
-   ["REC-26-0415", "10 (annoncé 10, compté 10)", "10", "oui"],
-   ["BP-731488 (CMD-731488)", "1", "1", "oui"],
-   ["RET-26-0091", "1", "1", "oui"],
-   ["DEM-26-0027", "2 (« Quantité : 2 »)", "1", "non"],
-   ["BP-731530 (CMD-731530)", "3", "3", "oui"],
-   ["BP-731561 (CMD-731561)", "3", "3", "oui"],
-   ["BP-731578 (CMD-731578)", "2", "2", "oui"],
-   ["BP-731590 (CMD-731590)", "2", "2", "oui"],
- ], "note": "Une seule ligne diffère. Confirmé : trois lignes de plus, toutes « oui »."},
- "Quel document ne dit pas la même chose": {"rep": "DEM-26-0027 (le constat de casse)."},
- "Écart entre le document et le mouvement": {"rep": "1 (2 constatés, 1 saisi)."},
- "T: Commande | Stock trouvé (bon de préparation)": {"lignes": [
-   ["CMD-731402", "4", "4", "oui"],
-   ["CMD-731488", "12", "12", "oui"],
-   ["CMD-731530", "10", "11", "non"],
-   ["CMD-731561", "7", "8", "non"],
-   ["CMD-731578", "4", "5", "non"],
-   ["CMD-731590", "2", "3", "non"],
-   ["CMD-731602 (annulée)", "0", "1", "non"],
- ], "note": "Le « Stock trouvé » est le stock réel vu au rayon. Il décroche d'une unité à partir de CMD-731530, juste après la casse. Confirmé : avant la casse tout est pareil (CMD-731420 10 / 10, CMD-731402 7 / 7, CMD-731488 15 / 15, CMD-731515 14 / 14) ; après, mêmes valeurs que le standard."},
- "À partir de quelle commande le « Stock trouvé »": {"rep": "CMD-731530."},
- "Quel mouvement a eu lieu juste avant cette commande": {"rep": "La casse DEM-26-0027.", "note": "Seconde preuve, indépendante du constat : le rayon a toujours un écouteur de moins que le système après la casse."},
- "Comment as-tu su quel document était faux": {"pistes": [
-   "En comparant ligne par ligne : une seule quantité ne correspondait pas.",
-   "Le constat dit « saisi sur le terminal » : il fallait vérifier la saisie.",
-   "La colonne « Stock trouvé » décroche juste après la casse.",
-   "Valoriser l'élève qui dit avoir d'abord soupçonné le retour client (fausse piste) puis vérifié."]},
- "T: Ce que je calcule | Mon calcul | Résultat": {"lignes": [
-   ["Total des entrées (colonne « Entrée »)", "10 + 1", "11"],
-   ["Total des sorties (colonne « Sortie »)", "2 + 1 + 1 + 3 + 3 + 2 + 2", "14"],
-   ["Stock actuel (étape 3)", "", "1"],
-   ["Stock du dernier inventaire, calculé à l'envers", "1 − 11 + 14", "4"],
-   ["Vérification à l'endroit : inventaire + entrées − sorties", "4 + 11 − 14", "1"],
- ], "note": "Confirmé : entrées 6 + 10 + 1 = 17, sorties 3 + 2 + 1 + 3 + 1 + 3 + 3 + 2 + 2 = 20 ; 1 − 17 + 20 = 4. On calcule avec les mouvements saisis : c'est bien le 4 de l'inventaire."},
+ "Le papier qui ne dit pas la même chose que le stock": {"rep": "Le constat de casse DEM-26-0027."},
+ "L'écart (en nombre d'écouteurs)": {"rep": "1 (2 sur le constat, 1 saisi dans le stock)."},
  "Si le système avait enregistré la quantité écrite": {"pistes": [
-   "Le système afficherait 0 (4 + 11 − 15 = 0) au lieu de 1.",
-   "Les écouteurs seraient affichés « en rupture » : le site n'aurait pas vendu la paire de la cliente, sa commande n'aurait pas été annulée.",
-   "Accepter la réponse sans le calcul si l'idée est là : un de moins, donc zéro."]},
- "T: Ligne de Nadia | Ce que j'écris": {"lignes": [
-   ["Stock actuel :", "1"],
-   ["Réception :", "REC-26-0415, 10"],
-   ["Commandes :", "CMD-731402, CMD-731488, CMD-731530, CMD-731561, CMD-731578, CMD-731590"],
-   ["Retour :", "RET-26-0091"],
-   ["Casse :", "DEM-26-0027"],
-   ["Stock au dernier inventaire :", "1 − 11 + 14 = 4"],
-   ["Ce qui cloche :", "DEM-26-0027 : 2 constatés, 1 saisi, écart 1"],
- ], "note": "Ce que lisent les six jalons : dernier nombre de « Stock actuel » (1) ; « Réception » : REC-26-0415 et 10, sans REC-26-0412 ; « Commandes » : les six, ni CMD-731455, ni CMD-731545, ni CMD-731602 (annulée) ; RET et DEM sur leurs lignes ; dernier nombre de « Stock au dernier inventaire » (4) ; « Ce qui cloche » : DEM-26-0027, aucun autre document, dernier nombre 1. Confirmé : Réception REC-26-0409 et REC-26-0415, 16 (ou 6 et 10) ; Commandes + CMD-731420 et CMD-731515 ; calcul 1 − 17 + 20 = 4."},
+   "Le système afficherait 0 au lieu de 1 : les écouteurs seraient « en rupture ».",
+   "Le site n'aurait pas vendu la paire de la cliente, sa commande n'aurait pas été annulée.",
+   "Accepter la réponse sans calcul si l'idée est là : un de moins, donc zéro."]},
  "Si tu étais à la place de Nadia": {"pistes": [
    "Corriger le stock du système : sortir l'écouteur cassé non saisi (un ajustement de −1, avec le constat comme justificatif).",
    "Vérifier les autres articles de l'allée : une erreur de saisie peut se répéter (c'est le mot de clôture de Nadia, et la suite de la série).",

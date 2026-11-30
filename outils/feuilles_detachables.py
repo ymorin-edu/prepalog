@@ -245,14 +245,14 @@ FEUILLES['ENT-4.3'] = dict(
 
 # ----------------------------------------------------------------------------------- Cdiscount ENT-2.1
 # Pas de « place de marché » : c'est le QCM de l'étape 1. « Une commande annulée ne fait pas bouger le stock »
-# n'est pas écrit : l'étape 5 le fait trouver.
+# n'est pas écrit : la séance le montre (aucun mouvement BP-731602).
 FEUILLES['ENT-2.1'] = dict(
     titre='Le cours : les mouvements de stock', competence=C16,
     essentiel=[
         ("Stock après = stock d'avant + les {} − les sorties.", 'entrées'),
-        ("Chaque mouvement de stock doit avoir son {} : bon de livraison, bon de préparation, constat…", 'document'),
-        ("Quand le rayon et le système ne disent pas la même chose, on cherche l'{} dans les mouvements depuis le dernier inventaire.", 'erreur'),
-        ("Pour retrouver un stock passé, on refait le calcul à l'{} : on retire les entrées et on remet les sorties.", 'envers'),
+        ("Chaque mouvement de stock vient d'un {} : bon de réception, bon de préparation, bon de retour, constat de casse.", 'papier'),
+        ("Quand le rayon et le système ne disent pas la même chose, on compare chaque papier à son {} dans le système.", 'mouvement'),
+        ("Si un papier a été mal saisi, le stock du système est {} : le site peut vendre ce qu'on n'a plus.", 'faux'),
     ],
     mots=['Stock', 'Stock du système', 'Mouvement de stock', 'Fiche de stock', 'Inventaire', 'Bon de préparation (BP)',
           'Retour client', 'Casse'],
@@ -265,7 +265,7 @@ FEUILLES['ENT-2.1'] = dict(
              [['1er mars', 'Inventaire', '', '', '12'], ['3 mars', 'Réception REC-31', '20', '', ''],
               ['4 mars', 'Bon de préparation BP-102', '', '5', ''], ['5 mars', 'Bon de préparation BP-118', '', '8', ''],
               ['6 mars', 'Retour client RET-07', '1', '', ''], ['7 mars', 'Casse DEM-14', '', '2', '']], 0.85),
-            ('faits', ["Stock du système le 7 mars", "Quel document de la semaine ne correspond pas à son mouvement ?",
+            ('faits', ["Stock du système le 7 mars", "Quel papier de la semaine ne correspond pas à son mouvement ?",
                        "Combien de chargeurs devrait-il vraiment rester ?"]),
             ('reflechir', ["Si personne ne corrige cette erreur, que risque-t-il de se passer pour un client ?"]),
         ],
@@ -276,7 +276,7 @@ FEUILLES['ENT-2.1'] = dict(
                 ["6 mars", "Retour client RET-07", "1", "", "20"], ["7 mars", "Casse DEM-14", "", "2", "18"],
             ]},
             "Stock du système le 7 mars": {"rep": "18."},
-            "Quel document de la semaine ne correspond pas": {"rep": "Le constat de casse DEM-14 : 3 chargeurs écrasés, mais 2 seulement sortis du stock."},
+            "Quel papier de la semaine ne correspond pas": {"rep": "Le constat de casse DEM-14 : 3 chargeurs écrasés, mais 2 seulement sortis du stock."},
             "Combien de chargeurs devrait-il vraiment rester": {"rep": "17."},
             "Si personne ne corrige cette erreur": {"pistes": [
                 "Le site vend un chargeur qui n'existe pas : la commande ne peut pas être préparée.",

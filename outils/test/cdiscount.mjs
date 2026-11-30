@@ -99,223 +99,156 @@ export default async function bloc({ v, page, nav, ROOT, baseXlsx }) {
     if (CD.THEME.sombre) throw new Error('Cdiscount est un site clair : pas de palette sombre');
   });
 
-  // ---------- ENT-2.1 « Le stock raconte » — les données
-  await v('ENT-2.1 : volume déclaré = volume réel (5 références, 12 documents, 20 mouvements)', async () => {
+  // ---------- ENT-2.1 « Le stock raconte » — les données (RÉÉCRITS le 30/11/2026 : séance simplifiée, six papiers et
+  // une fiche d'enquête à cases, décision de Tristan). Valeurs attendues écrites à la main.
+  const PAPIERS_21 = ['BP-731402', 'REC-26-0415', 'RET-26-0091', 'DEM-26-0027', 'BP-731530', 'BP-731578'];
+  const PAPIERS_21C = ['BP-731402', 'REC-26-0415', 'BP-731515', 'RET-26-0091', 'DEM-26-0027', 'BP-731530', 'BP-731578'];
+  // Sur le papier / dans le stock (mouvement), standard puis confirmé.
+  const QTE_21 = { 'BP-731402': [2, -2], 'REC-26-0415': [6, 6], 'RET-26-0091': [1, 1], 'DEM-26-0027': [2, -1], 'BP-731530': [3, -3], 'BP-731578': [2, -2] };
+  const QTE_21C = { ...QTE_21, 'REC-26-0415': [9, 9], 'BP-731515': [3, -3] };
+  const cle21 = (no) => no.replace(/-/g, '_');
+  // La fiche juste (valeurs telles que tapées), avec ou sans le signe des mouvements.
+  const fiche21 = (qte, { signe = true, ...sur } = {}) => {
+    const v = { actuel: '1', papier: 'DEM-26-0027', ecart: '1' };
+    Object.entries(qte).forEach(([no, [p, m]]) => { v[`p_${cle21(no)}`] = String(p); v[`m_${cle21(no)}`] = String(signe ? m : Math.abs(m)); });
+    return { ...v, ...sur };
+  };
+  const envoyer21 = (db, valeurs) => { db.fiches = { [S21.ID_FICHE]: { valeurs, envoye: { at: Date.now() } } }; return db; };
+  const ids21 = S21.ETAPES.map((e) => e.id);
+  const tombes21 = (db) => { const st = statuts(S21, db); return ids21.filter((x, i) => st[i] !== 'ok'); };
+
+  await v('ENT-2.1 : volume déclaré = volume réel (1 article, 6 papiers, 6 mouvements ; confirmé 7 et 7)', async () => {
     const db = ouvrir(S21);
-    const refs = new Set(db.moves.map((m) => m.sku));
-    const docs = new Set(db.moves.map((m) => m.ref));
-    const vol = { references: refs.size, documents: docs.size, mouvements: db.moves.length };
-    for (const k of Object.keys(S21.VOLUME)) {
-      if (S21.VOLUME[k] !== vol[k]) throw new Error(`${k} : déclaré ${S21.VOLUME[k]}, réel ${vol[k]}`);
-    }
+    const vol = { references: new Set(db.moves.map((m) => m.sku)).size, documents: new Set(db.moves.map((m) => m.ref)).size, mouvements: db.moves.length };
+    if (JSON.stringify(vol) !== JSON.stringify({ references: 1, documents: 6, mouvements: 6 })) throw new Error('standard : ' + JSON.stringify(vol));
+    for (const k of Object.keys(S21.VOLUME)) if (S21.VOLUME[k] !== vol[k]) throw new Error(`${k} : déclaré ${S21.VOLUME[k]}, réel ${vol[k]}`);
+    if (db2vol(ouvrir(S21, 'Léa', 'confirme')) !== '1|7|7') throw new Error('confirmé : ' + db2vol(ouvrir(S21, 'Léa', 'confirme')));
     if (S21.CATALOGUE.VARIANTS.length !== 5) throw new Error('la séance montre plus que ses cinq références');
-    // Guidage : 4 à 6 références (`claude/prepalog-montee-en-competences.md`).
-    if (refs.size < 4 || refs.size > 6) throw new Error(`${refs.size} références pour un guidage`);
-    // Le module d'activité importe le moteur, qui suppose un navigateur : on le lit dans la page.
     const meta = await page.evaluate(async () => (await import('/activites/cdiscount-mouvements.js')).meta);
     if (JSON.stringify(meta.volume) !== JSON.stringify(S21.VOLUME)) throw new Error('le meta ne déclare pas le volume de la séance');
   });
 
-  await v('ENT-2.1 : chaque mouvement a son document, et le stock « après » se suit sans trou', async () => {
-    const db = ouvrir(S21);
-    const recs = new Set(db.receptions.map((r) => r.no));
-    const bps = new Set(db.orders.map((o) => 'BP-' + o.no.replace('CMD-', '')));
-    // Le retour et la casse arrivent en cours de séance (option B, 03/10/2026) : on compte aussi
-    // les messages du déclencheur.
-    const tard = S21.VOLET.declencheurs.flatMap((d) => d.semer('Léa', db).mails || []);
-    const sujets = [...db.mails, ...tard].map((m) => m.subject + ' ' + m.text).join('\n');
-    for (const m of db.moves) {
-      const trouve = recs.has(m.ref) || bps.has(m.ref) || sujets.includes(m.ref);
-      if (!trouve) throw new Error(`mouvement sans document : ${m.sku} ${m.type} ${m.ref}`);
-      if (!Object.values(S21.TYPES).includes(m.type)) throw new Error(`type de mouvement inattendu : ${m.type}`);
+  await v('ENT-2.1 : chaque mouvement a son papier (même numéro), le stock « après » se suit, « Stock trouvé » = stock réel (valeurs à la main)', async () => {
+    for (const [aisance, liste, qte, trouve] of [[undefined, PAPIERS_21, QTE_21, { 'CMD-731402': [2, 2], 'CMD-731530': [5, 6], 'CMD-731578': [2, 3] }],
+      ['confirme', PAPIERS_21C, QTE_21C, { 'CMD-731402': [2, 2], 'CMD-731515': [9, 9], 'CMD-731530': [5, 6], 'CMD-731578': [2, 3] }]]) {
+      const db = ouvrir(S21, 'Léa', aisance);
+      const nom = aisance || 'standard';
+      const ps = S21.papiers(db);
+      if (ps.map((p) => p.no).join() !== liste.join()) throw new Error(`${nom} : papiers ${ps.map((p) => p.no).join()}`);
+      if (db.moves.map((m) => m.ref).join() !== liste.join()) throw new Error(`${nom} : mouvements ${db.moves.map((m) => m.ref).join()}`);
+      for (const p of ps) {
+        const m = db.moves.find((x) => x.ref === p.no);
+        if (p.qty !== qte[p.no][0] || m.delta !== qte[p.no][1]) throw new Error(`${nom}, ${p.no} : papier ${p.qty}, mouvement ${m.delta}`);
+        if (!S21.DOCUMENTS.some((d) => d.id === p.id)) throw new Error(`${p.no} : pas de document à montrer`);
+        if (!new RegExp(p.nom.split(' ').slice(0, -1).join(' ')).test(S21.DOCUMENTS.find((d) => d.id === p.id).html(db))) throw new Error(`${p.no} : le papier ne porte pas son nom`);
+      }
+      const s = { ...S21.INVENTAIRE };
+      for (const m of db.moves) { s[m.sku] += m.delta; if (m.after !== s[m.sku] || m.after < 0) throw new Error(`${nom} : stock après faux sur ${m.ref}`); }
+      if (db.stock['ECO-BT-01'] !== 1 || S21.INVENTAIRE['ECO-BT-01'] !== 2) throw new Error(`${nom} : stock ${db.stock['ECO-BT-01']}`);
+      if (db.moves.some((m) => m.ts > Date.now() || m.ts < S21.dateInventaire())) throw new Error(`${nom} : mouvement mal daté`);
+      for (const [no, [t, sy]] of Object.entries(trouve)) {
+        const o = db.orders.find((x) => x.no === no), m = db.moves.find((x) => x.ref === 'BP-' + no.slice(4));
+        if (o.prep.rows['ECO-BT-01'].seen !== t || m.after - m.delta !== sy) throw new Error(`${nom}, ${no} : trouvé ${o.prep.rows['ECO-BT-01'].seen} / système ${m.after - m.delta}`);
+      }
+      const a = db.orders.find((o) => o.no === 'CMD-731602');
+      if (!a || !a.annulee || a.prep.rows['ECO-BT-01'].seen !== 0 || db.moves.some((m) => m.ref === 'BP-731602')) throw new Error(`${nom} : commande annulée`);
+      const A = S21.attendus(db);
+      if (A.actuel !== 1 || A.papier !== 'DEM-26-0027' || A.ecart !== 1) throw new Error(`${nom} : attendus ${JSON.stringify([A.actuel, A.papier, A.ecart])}`);
     }
-    for (let i = 1; i < db.moves.length; i++) {
-      if (db.moves[i].ts < db.moves[i - 1].ts) throw new Error('mouvements dans le désordre');
-    }
-    if (db.moves.some((m) => m.ts > Date.now())) throw new Error('un mouvement est daté dans le futur');
-    if (db.moves.some((m) => m.ts < S21.dateInventaire())) throw new Error('un mouvement est antérieur à l\'inventaire');
-    // Rejouer les mouvements depuis l'inventaire doit redonner le stock affiché, ligne à ligne.
-    const s = { ...S21.INVENTAIRE };
-    for (const m of db.moves) {
-      s[m.sku] += m.delta;
-      if (m.after !== s[m.sku]) throw new Error(`stock après faux sur ${m.sku} (${m.ref})`);
-    }
-    for (const k of Object.keys(s)) if (s[k] !== db.stock[k]) throw new Error(`stock final faux : ${k}`);
-    // Les réceptions semées sont validées, et entrent ce qu'annonce leur bon.
-    for (const r of db.receptions) {
-      if (!r.ctrl.validated) throw new Error(`réception ${r.no} non validée`);
-      const parColis = {};
-      r.colis.forEach((c) => { parColis[c.sku] = (parColis[c.sku] || 0) + c.qty; });
-      r.bl.lines.forEach((l) => { if (parColis[l.sku] !== l.qty) throw new Error(`${r.no} : colis et bon de livraison divergent`); });
-    }
-    // Le « Stock trouvé » des bons : le stock RÉEL juste avant la sortie (recadrage du 03/10/2026).
-    // Hors écouteurs, réel = système ; pour les écouteurs, valeurs écrites à la main : il décroche du
-    // système d'une unité à partir de CMD-731530 (la casse saisie −1 au lieu de −2).
-    for (const o of db.orders.filter((x) => !x.annulee)) for (const l of o.lines.filter((x) => x.sku !== S21.CIBLE)) {
-      const m = db.moves.find((x) => x.ref === 'BP-' + o.no.replace('CMD-', '') && x.sku === l.sku);
-      if (o.prep.rows[l.sku].seen !== m.after + l.qty) throw new Error(`${o.no} : « Stock trouvé » incohérent sur ${l.sku}`);
-    }
-    const trouve = (no) => db.orders.find((o) => o.no === no).prep.rows[S21.CIBLE].seen;
-    const systeme = (no) => { const m = db.moves.find((x) => x.ref === 'BP-' + no.replace('CMD-', '') && x.sku === S21.CIBLE); return m.after - m.delta; };
-    const attendu = { 'CMD-731402': [4, 4], 'CMD-731488': [12, 12], 'CMD-731530': [10, 11], 'CMD-731561': [7, 8], 'CMD-731578': [4, 5], 'CMD-731590': [2, 3] };
-    for (const [no, [t, s]] of Object.entries(attendu)) {
-      if (trouve(no) !== t || systeme(no) !== s) throw new Error(`${no} : trouvé ${trouve(no)} / système ${systeme(no)}, attendu ${t} / ${s}`);
-    }
-    // La commande de la cliente : annulée, aucun mouvement, bon figé « Rupture » à 0.
-    const a = db.orders.find((o) => o.no === 'CMD-731602');
-    if (!a || !a.annulee || a.annulee.motif !== 'Rupture : emplacement A-02-1 vide à la préparation') throw new Error('CMD-731602 : ' + JSON.stringify(a && a.annulee));
-    if (a.lines.length !== 1 || a.lines[0].sku !== S21.CIBLE || a.lines[0].qty !== 1) throw new Error('CMD-731602 : lignes ' + JSON.stringify(a.lines));
-    if (db.moves.some((m) => m.ref === 'BP-731602')) throw new Error('la commande annulée a fait bouger le stock');
-    const r = a.prep.rows[S21.CIBLE];
-    if (r.seen !== 0 || r.status !== 'crit' || r.qty !== 0) throw new Error('bon de CMD-731602 : ' + JSON.stringify(r));
-    if (a.annulee.at > Date.now() || a.date > a.annulee.at) throw new Error('CMD-731602 mal datée');
   });
 
-  await v('ENT-2.1 : confirmé = trois documents de plus sur les écouteurs, mêmes stocks, même casse (valeurs à la main)', async () => {
-    const st = ouvrir(S21), cf = ouvrir(S21, 'Léa', 'confirme');
-    const eco = (db) => db.moves.filter((m) => m.sku === S21.CIBLE);
-    if (db2vol(st) !== '5|12|20') throw new Error('standard : ' + db2vol(st));
-    if (db2vol(cf) !== '5|15|23') throw new Error('confirmé : ' + db2vol(cf));
-    for (const db of [st, cf]) {
-      if (db.stock[S21.CIBLE] !== 1) throw new Error('stock actuel ≠ 1');
-      if (db.stock[S21.CIBLE] - eco(db).reduce((n, m) => n + m.delta, 0) !== 4) throw new Error('stock d\'inventaire ≠ 4');
-      if (eco(db).some((m) => m.after < 0)) throw new Error('stock d\'écouteurs sous zéro');
-      if (db.orders.find((o) => o.no === 'CMD-731602').prep.rows[S21.CIBLE].seen !== 0) throw new Error('stock trouvé de la cliente ≠ 0');
-    }
-    const refs = (db) => [...new Set(eco(db).map((m) => m.ref))].sort().join(' ');
-    const plus = refs(cf).split(' ').filter((r) => !refs(st).split(' ').includes(r));
-    if (plus.join(' ') !== 'BP-731420 BP-731515 REC-26-0409') throw new Error('documents en plus : ' + plus.join(' '));
-    const tr = (no) => cf.orders.find((o) => o.no === no).prep.rows[S21.CIBLE].seen;
-    if (tr('CMD-731420') !== 10 || tr('CMD-731402') !== 7 || tr('CMD-731515') !== 14 || tr('CMD-731530') !== 10) throw new Error('stock trouvé confirmé');
-  });
-
-  await v('ENT-2.1 : l\'enquête a des pièges (une réception et une commande sans écouteurs, une entrée qui n\'est pas un achat, une sortie qui n\'est pas une vente)', async () => {
+  await v('ENT-2.1 : les papiers sont nommés (bon de réception, bon de préparation, bon de retour client, constat de casse), jamais « document » dans la consigne', async () => {
     const db = ouvrir(S21);
-    const eco = db.moves.filter((m) => m.sku === S21.CIBLE);
-    const recEco = new Set(eco.filter((m) => m.type === S21.TYPES.reception).map((m) => m.ref));
-    const bpEco = new Set(eco.filter((m) => m.type === S21.TYPES.preparation).map((m) => m.ref));
-    if (!db.receptions.some((r) => !recEco.has(r.no))) throw new Error('toutes les réceptions concernent les écouteurs : rien à trier');
-    if (!db.orders.some((o) => !bpEco.has('BP-' + o.no.replace('CMD-', '')))) throw new Error('toutes les commandes concernent les écouteurs : rien à trier');
-    if (!eco.some((m) => m.type === S21.TYPES.retour && m.delta > 0)) throw new Error('pas de retour client sur la cible');
-    if (!eco.some((m) => m.type === S21.TYPES.casse && m.delta < 0)) throw new Error('pas de casse sur la cible');
-    // Le stock d'inventaire ne doit pas se lire tel quel : il diffère du stock actuel.
-    if (S21.INVENTAIRE[S21.CIBLE] === db.stock[S21.CIBLE]) throw new Error('stock actuel = stock d\'inventaire : rien à recalculer');
-    // Une commande d'écouteurs qui n'a fait bouger aucun stock (l'annulée), et une casse dont le
-    // constat ne dit pas ce qui a été saisi.
-    if (!db.orders.some((o) => o.annulee && o.lines.some((l) => l.sku === S21.CIBLE) && !bpEco.has('BP-' + o.no.replace('CMD-', '')))) throw new Error('pas de commande annulée sur la cible');
-    const saisie = -eco.filter((m) => m.ref === S21.CASSE.no).reduce((n, m) => n + m.delta, 0);
-    if (saisie !== 1 || S21.CASSE.constatee !== 2) throw new Error(`casse : saisie ${saisie}, constat ${S21.CASSE.constatee}`);
+    const mission = db.mails.find((m) => m.fromMail === CD.EQUIPE.cheffe.mail && /enquête/.test(m.subject));
+    if (!mission || mission.ouvreFiche !== S21.ID_FICHE) throw new Error('mission sans bouton vers la fiche');
+    for (const mot of ['bon de réception', 'bons de préparation', 'bon de retour client', 'constat de casse', 'colonne « Origine »']) {
+      if (!mission.text.includes(mot)) throw new Error('la mission ne dit pas : ' + mot);
+    }
+    const textes = [mission.text, ...S21.ACCUEIL.etapes.flat(), ...S21.FICHE.blocs(db).flatMap((b) => [b.titre, b.texte, b.lib, ...(b.blocs || []).flatMap((x) => [x.lib, x.texte])])].join('\n');
+    if (/document/i.test(textes)) throw new Error('le mot « document » reste dans la consigne : ' + textes.match(/.{0,40}document.{0,40}/i)[0]);
+    if (!/6 papiers/.test(mission.text) || !/7 papiers/.test(ouvrir(S21, 'Léa', 'confirme').mails.find((m) => m.ouvreFiche).text)) throw new Error('nombre de papiers annoncé');
+    const choix = S21.FICHE.blocs(db).find((b) => b.titre === 'Ta conclusion').blocs[0].choix.map((c) => c.lib);
+    if (choix.join('|') !== 'Bon de préparation BP-731402|Bon de réception REC-26-0415|Bon de retour client RET-26-0091|Constat de casse DEM-26-0027|Bon de préparation BP-731530|Bon de préparation BP-731578') throw new Error('choix : ' + choix.join('|'));
   });
 
   // ---------- ENT-2.1 — les jalons
-  const JUSTE = `Stock actuel : 1
-Réception : REC-26-0415, 10 écouteurs
-Commandes : CMD-731402, CMD-731488, CMD-731530, CMD-731561, CMD-731578, CMD-731590
-Retour : RET-26-0091
-Casse : DEM-26-0027
-Stock au dernier inventaire : 1 - 11 + 14 = 4
-Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1`;
-  const JUSTE_CONFIRME = `Stock actuel : 1
-Réception : REC-26-0409 : 6 ; REC-26-0415 : 10
-Commandes : CMD-731420, CMD-731402, CMD-731488, CMD-731515, CMD-731530, CMD-731561, CMD-731578, CMD-731590
-Retour : RET-26-0091
-Casse : DEM-26-0027
-Stock au dernier inventaire : 1 - 17 + 20 = 4
-Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
-
-  await v('ENT-2.1 : sans réponse, aucun jalon n\'est acquis (l\'inaction ne rapporte rien)', async () => {
+  await v('ENT-2.1 : sans fiche envoyée, aucun jalon n\'est acquis (l\'inaction ne rapporte rien) ; base nue = « pas encore là »', async () => {
     const db = ouvrir(S21);
-    const st = statuts(S21, db);
-    if (st.some((s) => s !== 'attente')) throw new Error('statuts avant réponse : ' + st.join(', '));
-    // Sans la semaine semée (base nue), les jalons n'ont rien à juger.
-    const nue = S21.baseDeDepart('Léa'); nue.moves = []; nue.mails = []; nue.orders = [];
+    if (statuts(S21, db).some((s) => s !== 'attente')) throw new Error('avant envoi : ' + statuts(S21, db).join(', '));
+    db.fiches = { [S21.ID_FICHE]: { valeurs: fiche21(QTE_21) } };    // remplie, pas envoyée
+    if (statuts(S21, db).some((s) => s !== 'attente')) throw new Error('fiche remplie non envoyée : ' + statuts(S21, db).join(', '));
+    const nue = S21.baseDeDepart('Léa');
     if (statuts(S21, nue).some((s) => s !== 'na')) throw new Error('un jalon juge une base sans mouvements');
   });
 
-  await v('ENT-2.1 : la réponse juste valide les six jalons, pour chaque niveau', async () => {
-    if (S21.ETAPES.length !== 6) throw new Error(`${S21.ETAPES.length} jalons au lieu de 6`);
-    const db = ouvrir(S21);
-    repondre(db, JUSTE);
-    const st = statuts(S21, db);
-    if (st.some((s) => s !== 'ok')) throw new Error('standard : ' + st.join(', '));
-    const cf = ouvrir(S21, 'Léa', 'confirme');
-    repondre(cf, JUSTE_CONFIRME);
-    const sc = statuts(S21, cf);
-    if (sc.some((s) => s !== 'ok')) throw new Error('confirmé : ' + sc.join(', '));
-    // La quantité d'une réception peut aussi s'écrire en total (16).
-    const cf2 = ouvrir(S21, 'Léa', 'confirme');
-    repondre(cf2, JUSTE_CONFIRME.replace('REC-26-0409 : 6 ; REC-26-0415 : 10', 'REC-26-0409 et REC-26-0415, 16 en tout'));
-    if (statuts(S21, cf2)[1] !== 'ok') throw new Error('confirmé : total des réceptions refusé');
-    // Le confirmé ne passe pas avec la réponse du standard : il a plus de documents à trouver.
-    const cf3 = ouvrir(S21, 'Léa', 'confirme');
-    repondre(cf3, JUSTE);
-    const s3 = statuts(S21, cf3);
-    if (s3[1] !== 'ko' || s3[2] !== 'ko') throw new Error('confirmé, réponse standard : ' + s3.join(', '));
-  });
-
-  await v('ENT-2.1 : confirmé, une seule réception citée fait tomber le jalon des réceptions, et lui seul', async () => {
-    const db = ouvrir(S21, 'Léa', 'confirme');
-    repondre(db, JUSTE_CONFIRME.replace('REC-26-0409 : 6 ; REC-26-0415 : 10', 'REC-26-0415 : 10'));
-    const st = statuts(S21, db);
-    const ids = S21.ETAPES.map((e) => e.id);
-    const tombes = ids.filter((x, i) => st[i] !== 'ok');
-    if (tombes.join() !== 'reception') throw new Error('tombent : ' + tombes.join(', '));
-    // Une seule réception, mais avec le bon total (16) : la réception oubliée suffit à faire tomber.
-    const db2 = ouvrir(S21, 'Léa', 'confirme');
-    repondre(db2, JUSTE_CONFIRME.replace('REC-26-0409 : 6 ; REC-26-0415 : 10', 'REC-26-0415, 16 écouteurs'));
-    if (statuts(S21, db2)[1] !== 'ko') throw new Error('une réception sur deux, total juste : acceptée');
+  await v('ENT-2.1 : la fiche juste valide les sept jalons, avec ou sans le signe des mouvements, pour chaque niveau', async () => {
+    if (ids21.join() !== 'actuel,reception,preparations,retour,casse,papier,ecart') throw new Error('jalons : ' + ids21.join());
+    for (const signe of [true, false]) {
+      if (tombes21(envoyer21(ouvrir(S21), fiche21(QTE_21, { signe }))).length) throw new Error('standard, signe ' + signe + ' : ' + tombes21(envoyer21(ouvrir(S21), fiche21(QTE_21, { signe }))));
+      if (tombes21(envoyer21(ouvrir(S21, 'Léa', 'confirme'), fiche21(QTE_21C, { signe }))).length) throw new Error('confirmé, signe ' + signe);
+    }
+    // « −2 » (signe typographique) se lit comme « -2 ».
+    if (tombes21(envoyer21(ouvrir(S21), fiche21(QTE_21, { m_BP_731402: '−2' }))).length) throw new Error('« −2 » refusé');
+    // Le confirmé ne passe pas avec la fiche du standard : sa réception et son bon de plus.
+    const t = tombes21(envoyer21(ouvrir(S21, 'Léa', 'confirme'), fiche21(QTE_21)));
+    if (t.join() !== 'reception,preparations') throw new Error('confirmé, fiche du standard : ' + t.join());
   });
 
   await v('ENT-2.1 : chaque erreur typique fait tomber SON jalon, et lui seul', async () => {
     const cas = [
-      ['actuel', 'Stock actuel : 1', 'Stock actuel : 4'],                         // le stock d'inventaire lu comme actuel
-      ['reception', 'Réception : REC-26-0415, 10 écouteurs', 'Réception : REC-26-0412, 10'], // la mauvaise réception
-      ['reception', 'Réception : REC-26-0415, 10 écouteurs', 'Réception : REC-26-0415'],    // sans la quantité
-      ['commandes', 'CMD-731590', 'CMD-731590, CMD-731455'],                       // une commande sans écouteurs
-      ['commandes', 'CMD-731590', 'CMD-731590, CMD-731602'],                       // la commande annulée (piège 1)
-      ['commandes', ', CMD-731561', ''],                                          // une commande oubliée
-      ['retour-casse', 'Retour : RET-26-0091\nCasse : DEM-26-0027', 'Retour : DEM-26-0027\nCasse : RET-26-0091'], // inversés
-      ['inventaire', '= 4', '= 6'],                                               // le retour compté comme une sortie
-      ['erreur', 'Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1', 'Ce qui cloche : RET-26-0091, écart 1'], // la fausse piste (piège 2)
-      ['erreur', 'Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1', 'Ce qui cloche : DEM-26-0027 et RET-26-0091, écart 1'], // accuse aussi le retour
-      ['erreur', 'Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1', 'Ce qui cloche : DEM-26-0027'],          // sans comparer (pas d'écart)
-      ['erreur', 'Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1', 'Ce qui cloche : DEM-26-0027, écart 2'], // écart faux
-      ['erreur', 'Ce qui cloche : DEM-26-0027, constat 2, saisi 1, écart 1', 'Ce qui cloche : CMD-731602 annulée, écart 1'], // la conséquence, pas la cause
+      ['actuel', { actuel: '2' }],                                   // le stock de l'inventaire lu comme actuel
+      ['reception', { p_REC_26_0415: '10' }],                         // une quantité mal lue sur le papier
+      ['preparations', { m_BP_731530: '-2' }],                        // la ligne voisine des Mouvements
+      ['retour', { m_RET_26_0091: '-1' }, true],                      // le retour compté comme une sortie : accepté (le signe ne compte pas)
+      ['casse', { m_DEM_26_0027: '-2' }],                             // le papier recopié dans la case du stock
+      ['casse', { p_DEM_26_0027: '1' }],                              // le mouvement recopié dans la case du papier
+      ['papier', { papier: 'RET-26-0091' }],                          // la fausse piste
+      ['papier', { papier: 'BP-731578' }],                            // le dernier bon (la conséquence, pas la cause)
+      ['ecart', { ecart: '2' }],                                      // la quantité du constat, pas l'écart
     ];
-    const ids = S21.ETAPES.map((e) => e.id);
-    for (const [id, avant, apres] of cas) {
-      if (!JUSTE.includes(avant)) throw new Error(`cas mal écrit : ${avant}`);
-      const db = ouvrir(S21);
-      repondre(db, JUSTE.replace(avant, apres));
-      const st = statuts(S21, db);
-      const tombes = ids.filter((x, i) => st[i] !== 'ok');
-      if (tombes.length !== 1 || tombes[0] !== id) throw new Error(`« ${apres || '(retirée)'} » : tombent ${tombes.join(', ') || 'aucun'}, attendu ${id}`);
+    for (const [id, sur, accepte] of cas) {
+      const t = tombes21(envoyer21(ouvrir(S21), fiche21(QTE_21, sur)));
+      const attendu = accepte ? '' : id;
+      if (t.join() !== attendu) throw new Error(`${JSON.stringify(sur)} : tombent ${t.join() || 'aucun'}, attendu ${attendu || 'aucun'}`);
     }
-    // Le détail lu par l'enseignant dit pourquoi la commande annulée est fautive.
-    const db = ouvrir(S21);
-    repondre(db, JUSTE.replace('CMD-731590', 'CMD-731590, CMD-731602'));
-    const d = S21.ETAPES.find((e) => e.id === 'commandes').verifier(db).detail;
-    if (!/CMD-731602, commande annulée : elle n'a fait bouger aucun stock/.test(d)) throw new Error('détail : ' + d);
-    // Une commande citée dans « Ce qui cloche » ne se paie qu'au jalon 6, pas au jalon 3.
-    const db2 = ouvrir(S21);
-    repondre(db2, JUSTE + ' (la commande CMD-731602 a été annulée à cause de ça)');
-    const st2 = statuts(S21, db2);
-    if (st2[2] !== 'ok' || st2[5] !== 'ko') throw new Error('commande citée dans « Ce qui cloche » : ' + st2.join(', '));
+    // Le détail lu par l'enseignant dit ce qui était attendu.
+    const db = envoyer21(ouvrir(S21), fiche21(QTE_21, { papier: 'RET-26-0091' }));
+    const d = S21.ETAPES.find((e) => e.id === 'papier').verifier(db).detail;
+    if (!/Choisi : RET-26-0091 — attendu DEM-26-0027/.test(d)) throw new Error('détail : ' + d);
   });
 
-  await v('ENT-2.1 : le meilleur essai est retenu, et une correction en bas de message est lue', async () => {
+  await v('ENT-2.1 : une base d\'avant la simplification (volet « mouvements-1 ») repart de zéro sur la nouvelle version, une fois', async () => {
+    const vieille = { v: 1, stock: { ...S21.INVENTAIRE, 'ECO-BT-01': 1 }, moves: [{ sku: 'ECO-BT-01', ref: 'REC-26-0409', delta: 6, after: 6, type: 'x', ts: 1 }],
+      mails: [{ folder: 'out', toMail: CD.EQUIPE.cheffe.mail, text: 'Stock actuel : 1' }], orders: [{ no: 'CMD-731455' }], receptions: [{ no: 'REC-26-0412' }],
+      volets: { 'mouvements-1': 1, 'mouvements-1#documents': 2, 'mouvements-1#cloture': 3 }, seq: 40, customers: [], suppliers: [] };
+    const g = S21.VOLET.semer('Léa', vieille);
+    if (vieille.moves.length || vieille.mails.length || vieille.orders.length || vieille.receptions.length) throw new Error('reste de l\'ancienne version');
+    if (Object.keys(vieille.volets).length) throw new Error('marques restées : ' + Object.keys(vieille.volets).join());
+    if (JSON.stringify(vieille.stock) !== JSON.stringify(S21.INVENTAIRE)) throw new Error('stock non remis à l\'inventaire');
+    if (vieille.seq !== 40) throw new Error('compteur des messages touché');
+    if (g.mouvements.length !== 6 || g.mails.length !== 2) throw new Error('nouvelle semaine : ' + g.mouvements.length + ' mouvements, ' + g.mails.length + ' mails');
+    // Une base de la nouvelle version n'est pas vidée (le témoin) : rien d'autre que le volet d'aujourd'hui n'y est touché.
+    const neuve = ouvrir(S21);
+    neuve.volets = { 'mouvements-2': 1 };
+    const avant = JSON.stringify(neuve);
+    S21.VOLET.semer('Léa', neuve);
+    if (JSON.stringify(neuve) !== avant) throw new Error('une base neuve a été modifiée');
+  });
+
+  await v('ENT-2.1 : le mot de clôture de Nadia arrive à l\'envoi de la fiche, juste ou fausse, et ne dit rien du résultat', async () => {
+    const d = (S21.VOLET.declencheurs || []).find((x) => x.id === 'cloture');
+    if (!d || S21.VOLET.declencheurs.length !== 1) throw new Error('déclencheurs : ' + (S21.VOLET.declencheurs || []).map((x) => x.id).join());
     const db = ouvrir(S21);
-    repondre(db, JUSTE.replace('Stock actuel : 1', 'Stock actuel : 4'));
-    if (statuts(S21, db)[0] !== 'ko') throw new Error('premier essai faux non détecté');
-    repondre(db, JUSTE);
-    if (statuts(S21, db)[0] !== 'ok') throw new Error('le second essai juste n\'est pas retenu');
-    const db2 = ouvrir(S21);
-    repondre(db2, JUSTE.replace('Stock actuel : 1', 'Stock actuel : 4') + '\nStock actuel : 1 (je me suis trompé plus haut)');
-    if (statuts(S21, db2)[0] !== 'ok') throw new Error('la correction en bas de message n\'est pas lue');
-    // Une réponse envoyée à quelqu'un d'autre que la cheffe d'équipe ne compte pas.
-    const db3 = ouvrir(S21);
-    db3.mails.push({ folder: 'out', ts: Date.now(), toMail: CD.EQUIPE.quai.mail, text: JUSTE });
-    if (statuts(S21, db3).some((s) => s !== 'attente')) throw new Error('une réponse au cariste est comptée');
+    if (d.quand(db)) throw new Error('vrai dès l\'ouverture');
+    db.fiches = { [S21.ID_FICHE]: { valeurs: fiche21(QTE_21) } };
+    if (d.quand(db)) throw new Error('vrai sur une fiche non envoyée');
+    const juste = envoyer21(ouvrir(S21), fiche21(QTE_21)), faux = envoyer21(ouvrir(S21), fiche21(QTE_21, { papier: 'RET-26-0091', ecart: '3' }));
+    if (!d.quand(juste) || !d.quand(faux)) throw new Error('ne part pas à l\'envoi');
+    const gJ = d.semer('Léa', juste).mails, gF = d.semer('Léa', faux).mails;
+    if (gJ.length !== 1 || gF[0].text !== gJ[0].text) throw new Error('le mot de clôture dépend de la réponse');
+    if (/bravo|exact|juste|bonne réponse|c'est bien/i.test(gJ[0].text)) throw new Error('le mot de clôture juge : ' + gJ[0].text);
+    juste.mails.push(...gJ);
+    if (d.semer('Léa', juste).mails.length) throw new Error('doublon');
   });
 
   // ---------- Messages déclenchés (option B, 03/10/2026) : les fabriques de `core/declencheurs.js`
@@ -349,56 +282,8 @@ Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
     if (S21.ligne !== DECL.ligne || S21.nombres !== DECL.nombres) throw new Error('ligne/nombres recopiées au lieu d\'être réimportées');
   });
 
-  await v('ENT-2.1 : le déclencheur part sur un compte rendu à Nadia, juste ou faux, jamais sur l\'amorce vide ni à l\'ouverture', async () => {
-    const d = (S21.VOLET.declencheurs || []).find((x) => x.id === 'documents');
-    if (!d) throw new Error('déclencheur « documents » absent');
-    const db = ouvrir(S21);
-    const sujets = db.mails.map((m) => m.subject);
-    if (sujets.length !== 2 || sujets.some((x) => /^Retour client|^Constat de casse/.test(x))) throw new Error('mails à l\'ouverture : ' + sujets.join(' | '));
-    if (d.quand(db)) throw new Error('le déclencheur est vrai dès l\'ouverture');
-    repondre(db, S21.LIGNES_REPONSE.map((l) => l + ' ').join('\n'));
-    if (d.quand(db)) throw new Error('l\'amorce vide déclenche');
-    repondre(db, 'Stock actuel : 5');
-    if (!d.quand(db)) throw new Error('un compte rendu faux (5) ne déclenche pas');
-    const g = d.semer('Léa', db).mails;
-    if (g.length !== 2 || !/^Retour client RET-26-0091/.test(g[0].subject) || !/^Constat de casse DEM-26-0027/.test(g[1].subject)) throw new Error('mails déclenchés : ' + g.map((m) => m.subject).join(' | '));
-    if (g.some((m) => m.ts < Date.now() - 5000)) throw new Error('les mails déclenchés ne portent pas l\'heure d\'arrivée');
-    // Le constat dit 2, et « saisi sur le terminal » (le mouvement, lui, dit −1).
-    if (!/Quantité : 2\n/.test(g[1].text) || !/Saisi sur le terminal/.test(g[1].text)) throw new Error('constat : ' + g[1].text);
-    // Les jalons ne bougent pas : « actuel » ko sur 5, les autres ko faute de lignes remplies.
-    const st = statuts(S21, db);
-    if (st.some((x) => x !== 'ko')) throw new Error('statuts après « Stock actuel : 5 » : ' + st.join(', '));
-    const db2 = ouvrir(S21);
-    repondre(db2, 'Stock actuel : 1');
-    if (statuts(S21, db2)[0] !== 'ok') throw new Error('« Stock actuel : 1 » ne valide pas le jalon actuel');
-    // Un élève qui avait les deux mails (séance ouverte avant le 03/10/2026) ne les reçoit pas en double.
-    db2.mails.push(...g);
-    if (d.semer('Léa', db2).mails.length) throw new Error('doublon pour une base qui a déjà les deux mails');
-  });
-
-  await v('ENT-2.1 : le mot de clôture de Nadia arrive sur « Ce qui cloche » rempli, juste ou faux, et ne dit rien du résultat', async () => {
-    const d = (S21.VOLET.declencheurs || []).find((x) => x.id === 'cloture');
-    if (!d) throw new Error('déclencheur « cloture » absent');
-    const db = ouvrir(S21);
-    if (d.quand(db)) throw new Error('vrai dès l\'ouverture');
-    repondre(db, S21.LIGNES_REPONSE.map((l) => l + ' ').join('\n'));
-    if (d.quand(db)) throw new Error('l\'amorce vide déclenche');
-    repondre(db, 'Stock actuel : 1');
-    if (d.quand(db)) throw new Error('le premier compte rendu déclenche la clôture');
-    const faux = ouvrir(S21);
-    repondre(faux, 'Ce qui cloche : RET-26-0091');
-    if (!d.quand(faux)) throw new Error('une réponse fausse, sans nombre, ne déclenche pas');
-    const juste = ouvrir(S21);
-    repondre(juste, JUSTE);
-    if (!d.quand(juste)) throw new Error('la réponse juste ne déclenche pas');
-    const gF = d.semer('Léa', faux).mails, gJ = d.semer('Léa', juste).mails;
-    if (gF.length !== 1 || gF[0].text !== gJ[0].text) throw new Error('le mot de clôture dépend de la réponse');
-    if (!/la prochaine fois, on regarde toute l'allée/.test(gJ[0].text)) throw new Error('texte : ' + gJ[0].text);
-    if (/bravo|exact|juste|bonne réponse|erreur est|c'est bien/i.test(gJ[0].text.replace(/Une erreur sur un article/, ''))) throw new Error('le mot de clôture juge la réponse : ' + gJ[0].text);
-  });
-
   // ---------- ENT-2.1 — dans le navigateur, avec le vrai moteur
-  await v('ENT-2.1 : inscrite au registre, cachée tant que pret: false', async () => {
+  await v('ENT-2.1 : inscrite au registre, guidage C1.6, barème 20, poids validés le 30/11/2026', async () => {
     const src = fs.readFileSync(path.join(ROOT, 'activites', 'index.js'), 'utf8');
     if (!src.includes("import('./cdiscount-mouvements.js')")) throw new Error('absente de activites/index.js');
     const meta = await page.evaluate(async () => (await import('/activites/cdiscount-mouvements.js')).meta);
@@ -408,8 +293,8 @@ Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
     if (!meta.pret && activiteVisible(meta, { niveau: '1re' })) throw new Error('séance non prête visible des élèves');
   });
 
-  await v('ENT-2.1 : la séance s\'ouvre, se lit et se répond dans le vrai moteur', async () => {
-    const res = await page.evaluate(async ({ CHEFFE, JUSTE_ }) => {
+  await v('ENT-2.1 : la séance s\'ouvre, la fiche montre les six papiers, se remplit et s\'envoie dans le vrai moteur (20/20)', async () => {
+    const res = await page.evaluate(async ({ CHEFFE, VALEURS }) => {
       const mod = await import('/activites/cdiscount-mouvements.js');
       const hote = document.createElement('div');
       hote.id = 'essaiCdiscount';
@@ -425,70 +310,73 @@ Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
       out.logo = hote.querySelector('.ent-logo')?.getAttribute('src');
       out.logoOk = await new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth > 100); i.onerror = () => r(false); i.src = out.logo; });
       out.accent = getComputedStyle(document.body).getPropertyValue('--ardoise').trim();
+      out.menu = [...new Set([...hote.querySelectorAll('.ent-nav[data-vue]')].map((b) => b.dataset.vue))].sort().join(',');
       await clic('[data-vue="mail"]');
       out.mails = hote.querySelectorAll('.ent-mitem').length;
-      // La console, sur la cible : huit mouvements d'écouteurs.
-      await clic('[data-vue="console"]');
-      hote.querySelector('#champCmd').value = '.movements ECO-BT-01';
-      hote.querySelector('#formCmd').dispatchEvent(new Event('submit', { cancelable: true }));
-      await attendre();
-      const tables = hote.querySelectorAll('.ent-cres table');
-      out.lignesConsole = tables.length ? tables[tables.length - 1].querySelectorAll('tbody tr').length : 0;
-      // Le stock, déverrouillé par le code du groupe, et son onglet Mouvements.
+      // Le stock, déverrouillé par le code du groupe, et son onglet Mouvements : six lignes.
       await clic('[data-vue="stock"]');
       hote.querySelector('#codeStock').value = 'STOCK24';
       await clic('[data-deverrouiller]');
-      out.lignesStock = hote.querySelectorAll('#entListe tbody tr').length;
-      out.colonne = [...hote.querySelectorAll('#entListe th')].map((t) => t.textContent.trim()).join('|');
       await clic('[data-onglet="stock"][data-val="mouvements"]');
       out.lignesMouv = hote.querySelectorAll('.panneau tbody tr').length;
-      // Les deux documents fournisseur et les six commandes sont consultables.
-      await clic('[data-vue="receptions"]');
-      out.receptions = hote.querySelectorAll('[data-ouvrir-rec]').length;
+      out.origines = [...hote.querySelectorAll('.panneau tbody tr')].map((tr) => tr.textContent).join(' ');
       await clic('[data-vue="commandes"]');
-      out.commandes = hote.querySelectorAll('[data-ouvrir-cmd]').length;
       out.statut602 = hote.querySelector('[data-ouvrir-cmd="CMD-731602"]')?.closest('tr').querySelector('.pastille')?.textContent.trim();
-      // Répondre à la cheffe, comme l'élève.
+      // La mission ouvre la fiche par son bouton.
       await clic('[data-vue="mail"]');
-      const mission = [...db.mails].find((m) => m.fromMail === CHEFFE && /racontez/.test(m.subject));
+      const mission = db.mails.find((m) => m.fromMail === CHEFFE && /enquête/.test(m.subject));
       await clic(`[data-mail="${mission.id}"]`);
       out.mission = hote.textContent;
-      await clic('[data-repondre]');
-      hote.querySelector('#repT').value = JUSTE_;
-      hote.querySelector('#formRep').dispatchEvent(new Event('submit', { cancelable: true }));
+      const b = [...hote.querySelectorAll('button')].find((x) => /Ouvrir la fiche d’enquête/.test(x.textContent));
+      if (!b) throw new Error('pas de bouton vers la fiche dans la mission');
+      b.click(); await attendre();
+      out.onglets = [...hote.querySelectorAll('[data-fiche-doc]')].map((t) => t.textContent.trim());
+      out.papier = hote.querySelector('[data-fiche-panneau]')?.textContent || '';
+      // Remplir et envoyer.
+      for (const [k, val] of Object.entries(VALEURS)) {
+        const champ = hote.querySelector(`[data-fiche-saisie="${k}"]`) || hote.querySelector(`[data-fiche-champ="${k}"]`);
+        if (!champ) throw new Error('case introuvable : ' + k);
+        champ.value = val;
+        champ.dispatchEvent(new Event(champ.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+        champ.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       await attendre();
+      await clic('[data-fiche-envoyer]');
+      await clic('[data-confirme-oui]');
+      out.envoyee = !!hote.querySelector('[data-fiche-envoyee]');
       out.score = window.__cdScore;
-      // On rend la page comme on l'a trouvée.
+      out.cloture = db.mails.some((m) => m.subject === 'Ton enquête sur les écouteurs');
       hote.querySelector('[data-quitter]').click();
       hote.remove();
       return out;
-    }, { CHEFFE: CD.EQUIPE.cheffe.mail, JUSTE_: JUSTE }).catch(async (e) => {
+    }, { CHEFFE: CD.EQUIPE.cheffe.mail, VALEURS: fiche21(QTE_21) }).catch(async (e) => {
       await page.evaluate(() => { document.getElementById('essaiCdiscount')?.remove(); document.body.classList.remove('immersion'); document.body.removeAttribute('style'); });
       throw e;
     });
     if (!res.logoOk) throw new Error('le logo ne se charge pas : ' + res.logo);
     if (res.accent.toLowerCase() !== '#3732ff') throw new Error('accent de la charte non appliqué : ' + res.accent);
-    // Option B (03/10/2026) : Bienvenue et consigne à l'ouverture ; le retour et la casse arrivent plus tard.
+    if (!/accueil/.test(res.menu) || !/fiche/.test(res.menu) || /receptions|console|catalogue/.test(res.menu)) throw new Error('menu : ' + res.menu);
     if (res.mails !== 2) throw new Error(`${res.mails} messages au lieu de 2`);
-    if (res.lignesConsole !== 9) throw new Error(`.movements ECO-BT-01 : ${res.lignesConsole} lignes au lieu de 9`);
-    if (res.lignesStock !== 5) throw new Error(`${res.lignesStock} lignes de stock au lieu de 5`);
-    if (/Couleur|Taille/.test(res.colonne)) throw new Error('colonnes Couleur ou Taille affichées pour des articles simples : ' + res.colonne);
-    if (res.lignesMouv !== 20) throw new Error(`${res.lignesMouv} mouvements à l'écran au lieu de 20`);
-    if (res.receptions !== 2 || res.commandes !== 9) throw new Error(`${res.receptions} réceptions, ${res.commandes} commandes`);
+    if (res.lignesMouv !== 6) throw new Error(`${res.lignesMouv} mouvements à l'écran au lieu de 6`);
+    for (const no of PAPIERS_21) if (!res.origines.includes(no)) throw new Error('origine absente des Mouvements : ' + no);
     if (res.statut602 !== 'Annulée') throw new Error('CMD-731602 affichée : ' + res.statut602);
-    if (!/Mme Moreau/.test(res.mission) || !/Black Friday/.test(res.mission) || !/ce n'est pas sérieux/i.test(res.mission)) throw new Error('mission sans la cliente : ' + res.mission.slice(0, 300));
+    if (!/Mme Moreau/.test(res.mission) || !/Black Friday/.test(res.mission)) throw new Error('mission sans la cliente');
+    if (res.onglets.length !== 6 || !res.onglets.every((t) => /^(Bon de préparation|Bon de réception|Bon de retour client|Constat de casse) /.test(t))) throw new Error('onglets : ' + res.onglets.join(' | '));
+    if (!/Bon de préparation/i.test(res.papier) || !/BP-731402/.test(res.papier) || !/reconstitué/.test(res.papier)) throw new Error('premier papier : ' + res.papier.slice(0, 200));
+    if (!res.envoyee) throw new Error('fiche non envoyée');
     if (!res.score || res.score.score !== 20 || res.score.max !== 20) throw new Error('score remonté : ' + JSON.stringify(res.score));
+    if (!res.cloture) throw new Error('le mot de clôture n\'est pas arrivé');
     const reste = await page.evaluate(() => document.body.classList.contains('immersion'));
     if (reste) throw new Error('la page n\'a pas été rendue propre');
   });
-
   // Statut « Annulée » des commandes (brief MOTEUR-statut-annulee, 03/10/2026). Le moteur est
-  // éprouvé sur la base d'ENT-2.1 : six commandes semées préparées, que l'on transforme ici pour
+  // éprouvé sur la base d'ENT-2.3 (ENT-2.1 jusqu'au 30/11/2026 : simplifiée, elle n'a plus que trois commandes ni
+  // console ; CAS RÉÉCRIT, base seule changée) : six commandes semées préparées, que l'on transforme ici pour
   // couvrir les cinq statuts. A : annulée sans bon ; B : annulée ET préparée (la priorité) ;
   // C : sans bon (À préparer) ; D : bon commencé (En cours) ; E : préparée ; F : reliquat.
   await v('Moteur : une commande annulée s\'affiche « Annulée » partout, ne se prépare pas et ne compte plus à préparer', async () => {
     const res = await page.evaluate(async () => {
-      const mod = await import('/activites/cdiscount-mouvements.js');
+      const mod = await import('/activites/cdiscount-inventaire.js');
       const hote = document.createElement('div');
       hote.id = 'essaiCdiscount';
       document.body.appendChild(hote);
@@ -499,7 +387,8 @@ Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
       const clic = async (sel) => { const e = hote.querySelector(sel); if (!e) throw new Error('introuvable : ' + sel); e.click(); await attendre(); };
       mod.rendre(hote, ctx);
       hote.querySelector('[data-quitter]').click();
-      const [A, B, C, D, E, F] = db.orders;
+      // Les six premières commandes préparées et non annulées (ENT-2.3 en a d'autres, laissées telles quelles).
+      const [A, B, C, D, E, F] = db.orders.filter((o) => !o.annulee && o.prep && o.prep.validated && o.prep.complete);
       const at = new Date(2026, 10, 3, 14, 5).getTime();
       delete A.prep;
       A.annulee = { motif: 'Rupture : emplacement vide à la préparation', at };
@@ -560,245 +449,6 @@ Ce qui cloche : DEM-26-0027 : 2 - 1 = 1`;
     if (res.C.titre !== 'À préparer' || res.C.avis || !res.C.saisies || !res.C.boutons)
       throw new Error('fiche C : ' + JSON.stringify(res.C));
     if (!/Annulée/.test(res.console)) throw new Error('.getorder : ' + res.console.slice(0, 200));
-  });
-
-  // Ajouté le 03/10/2026 (réponse amorcée) : le champ « Répondre » du message de Nadia s'ouvre avec
-  // les six intitulés ; les autres messages gardent un champ vide ; envoyer l'amorce telle quelle
-  // ne rapporte aucun jalon.
-  await v('ENT-2.1 : « Répondre » à Nadia s\'ouvre avec les sept intitulés, les autres mails restent vides, et l\'amorce seule ne valide rien', async () => {
-    const res = await page.evaluate(async ({ CHEFFE }) => {
-      const mod = await import('/activites/cdiscount-mouvements.js');
-      const hote = document.createElement('div');
-      hote.id = 'essaiCdiscount';
-      document.body.appendChild(hote);
-      const db = {};
-      const ctx = { meta: mod.meta, profil: { prenom: 'Léa', role: 'eleve' }, codeStock: 'STOCK24',
-        jeu: { etat: () => db, sauver() {} }, enregistrer() {}, quitter() {} };
-      mod.rendre(hote, ctx);
-      const attendre = () => new Promise((r) => setTimeout(r, 60));
-      const clic = async (sel) => { const e = hote.querySelector(sel); if (!e) throw new Error('introuvable : ' + sel); e.click(); await attendre(); };
-      const out = {};
-      await clic('[data-vue="mail"]');
-      const autre = db.mails.find((m) => /^Bienvenue/.test(m.subject));
-      await clic(`[data-mail="${autre.id}"]`);
-      await clic('[data-repondre]');
-      out.autre = hote.querySelector('#repT').value;
-      await clic('[data-mail-retour]');
-      const mission = db.mails.find((m) => m.fromMail === CHEFFE && /racontez/.test(m.subject));
-      await clic(`[data-mail="${mission.id}"]`);
-      await clic('[data-repondre]');
-      const t = hote.querySelector('#repT');
-      out.amorce = t.value;
-      out.curseur = t.selectionStart;
-      out.focus = document.activeElement === t;
-      hote.querySelector('#formRep').dispatchEvent(new Event('submit', { cancelable: true }));
-      await attendre();
-      out.envoye = db.mails.filter((m) => m.folder === 'out').map((m) => m.text);
-      hote.querySelector('[data-quitter]').click();
-      hote.remove();
-      return out;
-    }, { CHEFFE: CD.EQUIPE.cheffe.mail }).catch(async (e) => {
-      await page.evaluate(() => { document.getElementById('essaiCdiscount')?.remove(); document.body.classList.remove('immersion'); document.body.removeAttribute('style'); });
-      throw e;
-    });
-    const lignes = res.amorce.split('\n');
-    if (lignes.length !== S21.LIGNES_REPONSE.length || lignes.some((l, i) => l.trim() !== S21.LIGNES_REPONSE[i])) {
-      throw new Error('amorce : ' + JSON.stringify(res.amorce));
-    }
-    if (!res.focus || res.curseur !== lignes[0].length) throw new Error(`curseur ${res.curseur}, focus ${res.focus}`);
-    if (res.autre !== '') throw new Error('le champ d\'un autre message n\'est pas vide : ' + JSON.stringify(res.autre));
-    if (res.envoye.length !== 1) throw new Error(`${res.envoye.length} réponses envoyées au lieu de 1`);
-    const db = ouvrir(S21);
-    repondre(db, res.envoye[0]);
-    const st = statuts(S21, db);
-    if (st.some((s) => s === 'ok')) throw new Error('l\'amorce seule valide un jalon : ' + st.join(', '));
-  });
-
-  // Option B (03/10/2026) : dans le vrai moteur, rien n'arrive en cliquant partout ; le premier compte
-  // rendu à Nadia, même faux, fait arriver le retour et la casse, une seule fois. RÉÉCRIT le 08/10/2026
-  // (MOTEUR-questions-au-fil, lot 1) : la bulle ne dit plus que l'envoi, l'arrivée va dans deux cartes.
-  await v('ENT-2.1 : cliquer partout ne fait rien arriver ; « Stock actuel : 5 » fait arriver le retour et la casse, une fois, sans doublon au remontage ni pour une base ancienne', async () => {
-    const res = await page.evaluate(async ({ CHEFFE }) => {
-      const mod = await import('/activites/cdiscount-mouvements.js');
-      const attendre = () => new Promise((r) => setTimeout(r, 60));
-      const bulle = () => document.getElementById('toast')?.textContent || '';
-      const cartes = (hote) => [...hote.querySelectorAll('[data-carte-mail]')].map((c) => (c.classList.contains('ent-carte-reduite') ? 'réduite' : 'pleine'));
-      const monter = (db) => {
-        const hote = document.createElement('div');
-        hote.id = 'essaiCdiscount';
-        document.body.appendChild(hote);
-        const ctx = { meta: mod.meta, profil: { prenom: 'Léa', role: 'eleve' }, codeStock: 'STOCK24',
-          jeu: { etat: () => db, sauver() {} }, enregistrer() {}, quitter() {} };
-        mod.rendre(hote, ctx);
-        const clic = async (sel) => { const e = hote.querySelector(sel); if (!e) throw new Error('introuvable : ' + sel); e.click(); await attendre(); };
-        const demonter = () => { hote.querySelector('[data-quitter]').click(); hote.remove(); };
-        const envoyer = async (texte) => {
-          await clic('[data-vue="mail"]');
-          await clic('[data-dossier="in"]');
-          const mission = db.mails.find((m) => m.fromMail === CHEFFE && /racontez/.test(m.subject));
-          await clic(`[data-mail="${mission.id}"]`);
-          await clic('[data-repondre]');
-          if (texte !== null) hote.querySelector('#repT').value = texte;
-          hote.querySelector('#formRep').dispatchEvent(new Event('submit', { cancelable: true }));
-          await attendre();
-        };
-        return { hote, clic, demonter, envoyer };
-      };
-      const compte = (db) => ({ recus: db.mails.filter((m) => m.folder === 'in').length,
-        retour: db.mails.filter((m) => /^Retour client RET-/.test(m.subject)).length,
-        casse: db.mails.filter((m) => /^Constat de casse DEM-/.test(m.subject)).length });
-      const out = {};
-      const db = {};
-      let e = monter(db);
-      out.ouverture = compte(db);
-      // Cliquer partout : tous les menus, chaque mail, Stock et Mouvements, la console.
-      for (const b of [...new Set([...e.hote.querySelectorAll('.ent-nav[data-vue]')].map((x) => x.dataset.vue))]) await e.clic(`.ent-nav[data-vue="${b}"]`);
-      await e.clic('[data-vue="mail"]');
-      for (const m of db.mails.filter((x) => x.folder === 'in')) await e.clic(`[data-mail="${m.id}"]`);
-      await e.clic('[data-vue="stock"]');
-      e.hote.querySelector('#codeStock').value = 'STOCK24';
-      await e.clic('[data-deverrouiller]');
-      await e.clic('[data-onglet="stock"][data-val="mouvements"]');
-      await e.clic('[data-vue="console"]');
-      for (const cmd of ['.help', '.movements ECO-BT-01', '.getstock ECO-BT-01']) {
-        e.hote.querySelector('#champCmd').value = cmd;
-        e.hote.querySelector('#formCmd').dispatchEvent(new Event('submit', { cancelable: true }));
-        await attendre();
-      }
-      out.apresClics = compte(db);
-      // L'amorce envoyée telle quelle (six intitulés, aucun nombre).
-      await e.envoyer(null);
-      out.apresAmorce = compte(db);
-      // Le premier compte rendu, FAUX.
-      await e.envoyer('Stock actuel : 5');
-      out.bulle = bulle();
-      out.cartes = cartes(e.hote);
-      out.pastille = e.hote.querySelector('.ent-nav[data-vue="mail"] .ent-n')?.textContent || '';
-      out.apresEnvoi = compte(db);
-      out.marques = Object.keys(db.volets || {});
-      await e.envoyer('Stock actuel : 1');
-      out.bulle2 = bulle();
-      out.apresSecond = compte(db);
-      e.demonter();
-      // Remontage (reconnexion) : rien de plus.
-      e = monter(db);
-      out.apresRemontage = compte(db);
-      out.cartesRemontage = cartes(e.hote);
-      e.demonter();
-      // Base d'un élève qui a commencé avant le 03/10/2026 : il a déjà les deux mails, sans la marque.
-      const ancienne = {};
-      e = monter(ancienne);
-      e.demonter();
-      const recu = (t) => ({ folder: 'in', ts: Date.now() - 3600e3, from: 'x', fromMail: 'x@cdiscount.example', subject: t, kind: 'text', text: 'x', read: true, id: ancienne.seq++ });
-      ancienne.mails.push(recu('Retour client RET-26-0091 remis en stock'), recu('Constat de casse DEM-26-0027'));
-      e = monter(ancienne);
-      await e.envoyer('Stock actuel : 5');
-      out.ancienne = compte(ancienne);
-      out.bulleAncienne = bulle();
-      out.cartesAncienne = cartes(e.hote);
-      e.demonter();
-      return out;
-    }, { CHEFFE: CD.EQUIPE.cheffe.mail }).catch(async (e) => {
-      await page.evaluate(() => { document.getElementById('essaiCdiscount')?.remove(); document.body.classList.remove('immersion'); document.body.removeAttribute('style'); });
-      throw e;
-    });
-    const dit = (c) => JSON.stringify(c);
-    // Valeurs écrites à la main : 2 mails reçus à l'ouverture (Bienvenue, consigne), 4 après l'envoi.
-    if (res.ouverture.recus !== 2 || res.ouverture.retour || res.ouverture.casse) throw new Error('ouverture : ' + dit(res.ouverture));
-    if (dit(res.apresClics) !== dit(res.ouverture)) throw new Error('un clic a fait arriver un message : ' + dit(res.apresClics));
-    if (dit(res.apresAmorce) !== dit(res.ouverture)) throw new Error('l\'amorce vide a fait arriver un message : ' + dit(res.apresAmorce));
-    if (res.apresEnvoi.recus !== 4 || res.apresEnvoi.retour !== 1 || res.apresEnvoi.casse !== 1) throw new Error('après « Stock actuel : 5 » : ' + dit(res.apresEnvoi));
-    if (res.bulle !== 'Réponse envoyée.') throw new Error('bulle à l\'envoi : ' + JSON.stringify(res.bulle));
-    if (dit(res.cartes) !== dit(['pleine', 'pleine'])) throw new Error('cartes à l\'envoi : ' + dit(res.cartes));
-    // Remontage : les deux messages non lus reviennent, en cartes réduites.
-    if (dit(res.cartesRemontage) !== dit(['réduite', 'réduite'])) throw new Error('cartes au remontage : ' + dit(res.cartesRemontage));
-    if (res.pastille !== '2') throw new Error('pastille de la messagerie : ' + JSON.stringify(res.pastille));
-    if (!res.marques.includes('mouvements-1#documents')) throw new Error('marque absente : ' + res.marques.join(', '));
-    if (dit(res.apresSecond) !== dit(res.apresEnvoi)) throw new Error('le second envoi a reposé des mails : ' + dit(res.apresSecond));
-    if (res.bulle2 !== 'Réponse envoyée.') throw new Error('bulle au second envoi : ' + JSON.stringify(res.bulle2));
-    if (dit(res.apresRemontage) !== dit(res.apresEnvoi)) throw new Error('doublon au remontage : ' + dit(res.apresRemontage));
-    if (res.ancienne.retour !== 1 || res.ancienne.casse !== 1 || res.ancienne.recus !== 4) throw new Error('base ancienne : ' + dit(res.ancienne));
-    if (res.bulleAncienne !== 'Réponse envoyée.') throw new Error('base ancienne, bulle : ' + JSON.stringify(res.bulleAncienne));
-    if (res.cartesAncienne.length) throw new Error('base ancienne, cartes pour des messages déjà lus : ' + dit(res.cartesAncienne));
-  });
-
-  // La carte qui reste (MOTEUR-questions-au-fil, lot 1, 08/10/2026), sur une page à horloge simulée : toujours là
-  // après 10 s (réduite à une ligne), jamais le focus ; ouverte par la carte, elle part et l'autre reste ; fermée (×),
-  // elle part sans que le message soit lu, et revient au remontage ; un message lu ne revient pas.
-  await v('ENT-2.1 : les deux messages arrivent en cartes qui restent, se réduisent, partent à la lecture ou au ×', async () => {
-    const ctxC = await nav.newContext();
-    const pc = await ctxC.newPage();
-    try {
-      await pc.goto(new URL('/', page.url()).toString());
-      await pc.waitForSelector('#btnProf', { timeout: 8000 });
-      await pc.clock.install();
-      await pc.evaluate(async ({ CHEFFE }) => {
-        const mod = await import('/activites/cdiscount-mouvements.js');
-        const db = {};
-        const monter = () => {
-          document.getElementById('essaiCartes')?.remove();
-          const hote = document.createElement('div');
-          hote.id = 'essaiCartes';
-          document.body.appendChild(hote);
-          mod.rendre(hote, { meta: mod.meta, profil: { prenom: 'Léa', role: 'eleve' }, codeStock: 'STOCK24',
-            jeu: { etat: () => db, sauver() {} }, enregistrer() {}, quitter() {} });
-          return hote;
-        };
-        const hote = monter();
-        hote.querySelector('[data-vue="mail"]').click();
-        const mission = db.mails.find((m) => m.fromMail === CHEFFE && /racontez/.test(m.subject));
-        hote.querySelector(`[data-mail="${mission.id}"]`).click();
-        hote.querySelector('[data-repondre]').click();
-        hote.querySelector('#repT').value = 'Stock actuel : 5';
-        hote.querySelector('#formRep').dispatchEvent(new Event('submit', { cancelable: true }));
-        // Un autre écran : la carte est sur tous les écrans.
-        hote.querySelector('.ent-nav[data-vue="stock"]').click();
-        window.__c = { db, monter };
-      }, { CHEFFE: CD.EQUIPE.cheffe.mail });
-      const lire = () => pc.evaluate(() => ({
-        cartes: [...document.querySelectorAll('#essaiCartes [data-carte-mail]')].map((c) => ({
-          id: Number(c.dataset.carteMail), reduite: c.classList.contains('ent-carte-reduite'),
-          texte: c.textContent.replace(/\s+/g, ' ').trim() })),
-        focusDansPile: !!document.activeElement?.closest('[data-cartes]'),
-        role: document.querySelector('#essaiCartes [data-cartes]')?.getAttribute('role'),
-        vue: document.querySelector('#essaiCartes .ent-nav.on')?.dataset.vue,
-        sujet: document.querySelector('#essaiCartes .ent-main')?.textContent || '',
-        lus: window.__c.db.mails.filter((m) => m.declenche).map((m) => [m.id, m.read, m.subject]),
-      }));
-      const dit = (x) => JSON.stringify(x);
-      let r = await lire();
-      if (r.cartes.length !== 2 || r.cartes.some((c) => c.reduite)) throw new Error('à l\'arrivée : ' + dit(r));
-      if (!r.cartes.every((c) => /^✉ Nouveau message — /.test(c.texte) && /Lire le message/.test(c.texte))) throw new Error('texte des cartes : ' + dit(r.cartes));
-      if (!r.cartes.some((c) => /Retour client RET-/.test(c.texte)) || !r.cartes.some((c) => /Constat de casse DEM-/.test(c.texte))) throw new Error('objets : ' + dit(r.cartes));
-      if (r.role !== 'status') throw new Error('pile sans role="status" : ' + r.role);
-      if (r.focusDansPile) throw new Error('une carte a pris le focus');
-      // 10 s plus tard (la bulle serait partie depuis longtemps) : toujours là, réduites à une ligne.
-      await pc.clock.runFor(10000);
-      r = await lire();
-      if (r.cartes.length !== 2 || r.cartes.some((c) => !c.reduite)) throw new Error('après 10 s : ' + dit(r.cartes));
-      if (r.cartes.some((c) => /Nouveau message|Lire le message/.test(c.texte))) throw new Error('carte réduite trop longue : ' + dit(r.cartes));
-      if (r.focusDansPile) throw new Error('une carte a pris le focus en se réduisant');
-      // Ouvrir la première par sa carte : le message s'ouvre, il est lu, sa carte part, l'autre reste.
-      const [a, b] = r.cartes;
-      const sujetA = r.lus.find(([id]) => id === a.id)[2];
-      await pc.click(`#essaiCartes [data-carte-lire="${a.id}"]`);
-      r = await lire();
-      if (r.vue !== 'mail') throw new Error('la carte n\'ouvre pas la messagerie : ' + r.vue);
-      if (!r.sujet.includes(sujetA)) throw new Error('le message ouvert n\'est pas « ' + sujetA + ' »');
-      if (dit(r.cartes.map((c) => c.id)) !== dit([b.id])) throw new Error('après lecture : ' + dit(r.cartes));
-      if (!r.lus.find(([id]) => id === a.id)[1]) throw new Error('le message ouvert par la carte n\'est pas lu');
-      // Fermer l'autre (×) : elle part, le message reste non lu.
-      await pc.click(`#essaiCartes [data-carte-fermer="${b.id}"]`);
-      r = await lire();
-      if (r.cartes.length) throw new Error('la carte fermée reste : ' + dit(r.cartes));
-      if (r.lus.find(([id]) => id === b.id)[1]) throw new Error('fermer la carte a marqué le message lu');
-      // Remontage : le non-lu revient, réduit ; le lu ne revient pas.
-      await pc.evaluate(() => window.__c.monter());
-      r = await lire();
-      if (dit(r.cartes.map((c) => [c.id, c.reduite])) !== dit([[b.id, true]])) throw new Error('au remontage : ' + dit(r.cartes));
-    } finally {
-      await ctxC.close();
-    }
   });
 
   /* ================================================================================
@@ -2433,7 +2083,7 @@ Suite à donner : Réclamation auprès de Gardéo, livraison incomplète`;
 
   await v('ENT-2.1, 2.2, 2.3, 2.4, 2.6 : poids (lot 4, validés par Tristan le 10/10/2026) — tables du contenu = tables écrites à la main, total 20, aucune notation « avancement »', async () => {
     const TABLES = {
-      'cdiscount-mouvements': { actuel: 2, reception: 3, commandes: 3.5, 'retour-casse': 3, inventaire: 3, erreur: 5.5 },
+      'cdiscount-mouvements': { actuel: 2, reception: 2, preparations: 2, retour: 2, casse: 2, papier: 6, ecart: 4 },   // simplifiée le 30/11/2026
       'cdiscount-chiffres': { export: 2, ecart: 3, si: 3, synthese: 4, 'liste-1': 1.5, 'liste-2': 1.5, 'liste-3': 1.5, liste: 3.5 },
       'cdiscount-inventaire': { comptage: 4, ecarts: 3, rangements: 6, temoin: 4.5, taux: 2.5 },
       'cdiscount-regularise': { export: 1.5, averifier: 1.5, parmotif: 2, ajustements: 3, reception: 2, quantites: 2, valeur: 2, motif: 3.5, suite: 2.5 },
@@ -2598,7 +2248,7 @@ Suite à donner : Réclamation auprès de Gardéo, livraison incomplète`;
     const MOTS = { stock: /^- Stock :/m, commandes: /^- Commandes :/m, receptions: /^- Réceptions :/m,
       console: /^- la Console/m, inventaire: /^- Inventaire :/m, extractions: /^- Extractions/m };
     const cas = [
-      ['ENT-2.1', () => ouvrir(S21), ['stock', 'commandes', 'receptions', 'console']],
+      ['ENT-2.1', () => ouvrir(S21), ['stock', 'commandes']],   // simplifiée le 30/11/2026
       ['ENT-2.2', () => ouvrirC(), ['stock', 'commandes', 'extractions']],
       ['ENT-2.3', () => ouvrir(S22), ['stock', 'commandes', 'console', 'inventaire']],
       ['ENT-2.4', () => ouvrir(S23), ['stock', 'commandes', 'receptions', 'console', 'extractions']],
@@ -2642,8 +2292,8 @@ Suite à donner : Réclamation auprès de Gardéo, livraison incomplète`;
       await pf.waitForSelector('#essaiFocus .ent-nav.on[data-vue="stock"]');
       const apresClavier = await actif();
       if (JSON.stringify(apresClavier) !== JSON.stringify(['BUTTON', 'stock', true])) throw new Error('au clavier, le focus devait rester sur « Stock » : ' + JSON.stringify(apresClavier));
-      await pf.click('#essaiFocus .ent-nav[data-vue="catalogue"]');
-      await pf.waitForSelector('#essaiFocus .ent-nav.on[data-vue="catalogue"]');
+      await pf.click('#essaiFocus .ent-nav[data-vue="commandes"]');
+      await pf.waitForSelector('#essaiFocus .ent-nav.on[data-vue="commandes"]');
       const apresSouris = await actif();
       if (apresSouris[0] !== 'BODY') throw new Error('à la souris, aucun focus ne devait être replacé : ' + JSON.stringify(apresSouris));
     } finally { await ctxF.close(); }
