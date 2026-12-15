@@ -6,10 +6,13 @@
 //     cases de ses rôles, choix du nom et du blason, dépôt du registre).
 //   - LE SEIGNEUR (l'enseignant) écoute tout ; chaque geste écrit un nouvel état, après une photo de l'ancien (retour
 //     arrière geste par geste). Son poste reporte aussi les choix des élèves (nom, blason) et pose les notes à la fin.
-// Une seule partie par classe : la base `jeux/{groupe}/stratelog-avant-l-hiver`, demi-groupes compris (l'enseignant et
-// tous les élèves du groupe doivent lire la même).
+// Une partie par classe, ou par demi-groupe quand la classe en a (15/12/2026, demande de Tristan : 2GATL1 et 2GATL2
+// jouent chacun la leur) : la base `jeux/{groupe}/stratelog-avant-l-hiver~{demi}`, voir `cheminDe` (core/store.js).
+// Un élève lit la base de SON demi-groupe ; l'enseignant choisit le demi-groupe qu'il mène (sélecteur en haut).
 
 import { B } from '../../core/backend.js';
+import { cheminDe } from '../../core/store.js';
+import { demiDe, demisDe } from '../../core/niveaux.js';
 import * as R from './regles.js';
 import * as P from './partie.js';
 import { SYMBOLES } from './symboles.js';
@@ -50,11 +53,41 @@ const calculatrice = () => `<button type="button" class="calc-ouvrir" id="calc-o
   </section>`;
 
 // ------------------------------------------------------------------------------------------------------ le poste
+// Le demi-groupe mené par l'enseignant, gardé le temps de la visite (groupe → demi ; '' = la classe entière).
+const demiMene = {};
+
 export function monter(hote, ctx) {
-  const moi = { uid: ctx.profil.uid, prof: ctx.profil.role === 'prof' };
   const gid = ctx.groupe;
   if (!gid) { hote.innerHTML = '<p class="vide">Ouvre la partie depuis un groupe.</p>'; return; }
-  const chemin = `jeux/${gid}/${ctx.meta.id}`;
+  let arret = null; let sorti = false;
+  ctx.surSortie(() => { sorti = true; if (arret) arret(); });
+  B.groupe(gid).catch(() => null).then((g) => {
+    if (sorti) return;
+    const demis = demisDe(g);
+    const prof = ctx.profil.role === 'prof';
+    const lancer = (demi) => {
+      if (arret) arret();
+      hote.innerHTML = '';
+      if (prof && demis.length) {
+        const ch = document.createElement('div');
+        ch.className = 'strat';
+        ch.innerHTML = `<label class="note" style="display:flex;gap:8px;align-items:center;padding:6px 12px">Partie de :
+          <select data-demi-partie>${[{ id: '', nom: 'Toute la classe (élèves sans demi-groupe)' }, ...demis].map((d) => `<option value="${ech(d.id)}"${d.id === demi ? ' selected' : ''}>${ech(d.nom)}</option>`).join('')}</select></label>`;
+        hote.appendChild(ch);
+        ch.querySelector('select').addEventListener('change', (ev) => { demiMene[gid] = ev.target.value; lancer(ev.target.value); });
+      }
+      const zone = document.createElement('div');
+      hote.appendChild(zone);
+      arret = monterPartie(zone, ctx, demi, g);
+    };
+    lancer(prof ? (demis.some((d) => d.id === demiMene[gid]) || demiMene[gid] === '' ? demiMene[gid] : (demis[0]?.id || '')) : (demiDe(g, ctx.profil.uid) || ''));
+  });
+}
+
+function monterPartie(hote, ctx, demi, groupeObj) {
+  const moi = { uid: ctx.profil.uid, prof: ctx.profil.role === 'prof' };
+  const gid = ctx.groupe;
+  const chemin = cheminDe(ctx.meta.id, gid, demi);
   const arrets = [];
   const minuteries = [];
 
@@ -128,7 +161,7 @@ export function monter(hote, ctx) {
   if (moi.prof) {
     P.IDS.forEach((id) => arrets.push(B.ecouterJeu(chemin, P.tableVille(id), (lignes) => { Lv[id] = P.lireLignes(lignes); apresChangement(); }, (e) => console.error(e))));
     arrets.push(B.ecouterJeu(chemin, P.TABLE_PHOTOS, (lignes) => { photos = lignes.filter((x) => typeof x.json === 'string'); dessiner(); }, (e) => console.error(e)));
-    B.elevesDuGroupe(gid).then((l) => { eleves = l.map((e) => ({ uid: e.uid, nom: nomCourt(e) })); if (E && E2Invalide()) geste(P.etatNeuf()); dessiner(); }).catch((e) => console.error(e));
+    B.elevesDuGroupe(gid).then((l) => { eleves = l.filter((e) => (demiDe(groupeObj, e.uid) || '') === (demi || '')).map((e) => ({ uid: e.uid, nom: nomCourt(e) })); if (E && E2Invalide()) geste(P.etatNeuf()); dessiner(); }).catch((e) => console.error(e));
   }
   const E2Invalide = () => { const l = lignesEtat.find((x) => x.id === P.LIGNE_ETAT); return !!(l && l._par && eleves.some((e) => e.uid === l._par)); };
 
@@ -442,11 +475,11 @@ export function monter(hote, ctx) {
   dessiner();
 
   // ---------------------------------------------------------------------------------------------- sortie
-  ctx.surSortie(() => {
+  return () => {
     minuteries.forEach(clearInterval);
     clearTimeout(minuteurMien);
     if (mien && maVille) poser(P.tableVille(maVille), moi.uid, { json: JSON.stringify(mien) });
     arrets.forEach((s) => { try { s(); } catch (e) { /* déjà arrêtée */ } });
     if (stopVille) stopVille();
-  });
+  };
 }

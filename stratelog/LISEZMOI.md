@@ -20,7 +20,7 @@ pastille « Stratelog » de l'accueil. Encore en brouillon (`pret: false`) : vis
 | `avant-l-hiver/dessins.js`, `blasons.js`, `textes.js` | Paysans, plateau, logos ; les 22 figures et 8 couleurs ; les textes d'aide. |
 | `avant-l-hiver/symboles.js` | GÉNÉRÉ par `python outils/stratelog/symboles.py` (dessins gravure d'octobre, `shapely` requis). Ne pas modifier à la main. |
 
-La partie vit dans la base de classe `jeux/{groupe}/stratelog-avant-l-hiver` (une par classe, demi-groupes compris).
+La partie vit dans la base de classe `jeux/{groupe}/stratelog-avant-l-hiver` (une par classe) ; une classe qui a des demi-groupes en a une par demi-groupe, `…~{demi}` (15/12/2026) : l'élève joue dans celle du sien, l'enseignant choisit le demi-groupe qu'il mène (sélecteur « Partie de » en haut du poste).
 **Aucune règle Firebase nouvelle** : l'élève n'écrit que sa ligne, à la clé de son uid. Habillage : `styles/stratelog.css`
 (tout sous `.strat`) et trois polices dans `styles/polices/` (UnifrakturMaguntia, Alegreya SC, Alegreya italique, OFL).
 

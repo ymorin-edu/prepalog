@@ -352,4 +352,90 @@ await v('stratelog 2 groupes : le tour s’ouvre dans les deux ; résoudre le gr
 });
 
 await ctx2.close();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Une classe, deux demi-groupes (2GATL1, 2GATL2) : une partie chacun (15/12/2026, demande de Tristan). Le Seigneur choisit
+// le demi-groupe qu'il mène ; chaque élève joue dans la base de SON demi-groupe (`jeux/{classe}/{séance}~{demi}`).
+const GC = 'strat-C';
+const DEMIS = [{ id: 'dg1', nom: '2GATL1' }, { id: 'dg2', nom: '2GATL2' }];
+const eleves3 = { dg1: ['sc1', 'sc2', 'sc3'], dg2: ['sc4', 'sc5', 'sc6'] };
+const ctx3 = await nav.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+await ctx3.route(`**/activites/${AID}.js*`, async (route) => {
+  const r = await route.fetch();
+  await route.fulfill({ response: r, body: (await r.text()).replace(/pret:\s*false,/, "pret: true, ouverture: 'prof',") });
+});
+await forcerCatalogue(ctx3, (entrees) => { const e = entrees.find((x) => x.meta.id === AID); e.meta.pret = true; e.meta.ouverture = 'prof'; });
+const init3 = await ctx3.newPage();
+await init3.goto(BASE);
+await init3.waitForSelector('#btnProf', { timeout: 8000 });
+await init3.evaluate(({ eleves3, GC, AID, DEMIS }) => {
+  const u = { sprof: { role: 'prof', email: 'strat3@prepalog.local', nom: 'Seigneur', prenom: 'Prof', groupes: [GC] } };
+  const demiDe = {};
+  Object.entries(eleves3).forEach(([d, l]) => l.forEach((m) => { u[`s${m}`] = { role: 'eleve', matricule: m, code: '1234', prenom: `El${m}`, nom: 'Test', groupes: [GC] }; demiDe[`s${m}`] = d; }));
+  localStorage.setItem('prepalog:users', JSON.stringify(u));
+  localStorage.setItem('prepalog:groupes', JSON.stringify({ [GC]: { nom: '2 GATL', annee: '2026', niveau: '2de', profs: ['sprof'], code: 'STRC', ouverts: { [AID]: true }, equipes: {}, demis: DEMIS, demiDe } }));
+}, { eleves3, GC, AID, DEMIS });
+await init3.close();
+
+const prof3 = await ctx3.newPage();
+prof3.setDefaultTimeout(6000);
+veille(prof3, 'prof demi');
+await prof3.goto(BASE);
+await prof3.waitForSelector('#btnProf, #btnDeco', { timeout: 8000 });
+if (await prof3.$('#btnDeco')) await prof3.click('#btnDeco');
+await prof3.waitForSelector('#btnProf');
+await prof3.fill('#mail', 'strat3@prepalog.local');
+await prof3.click('#btnProf');
+await prof3.waitForSelector('#btnProfEspace');
+await ouvrir2(prof3);
+
+const etat3 = (p, d) => p.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}'); return t.etat ? JSON.parse(t.etat.json) : null; }, `prepalog:jeux/${GC}/${AID}~${d}/seigneur`);
+const etatClasse = (p) => etat2(p, GC);
+await v('stratelog demi-groupes : le Seigneur prépare 2GATL1 puis 2GATL2, chaque partie ne compte que ses 3 élèves', async () => {
+  await prof3.waitForSelector('[data-demi-partie]');
+  for (const d of ['dg1', 'dg2']) {
+    await prof3.selectOption('[data-demi-partie]', d);
+    await prof3.waitForSelector('#hasard');
+    const t = await prof3.textContent('.strat main');
+    if (!/3 élèves dans le groupe/.test(t)) throw new Error(`${d} : ${t.slice(0, 160)}`);
+    await prof3.click('#hasard');
+    await prof3.waitForSelector('#pretes:not([disabled])');
+    await prof3.click('#pretes');
+    await prof3.waitForSelector('text=Avant d’ouvrir le tour');
+  }
+  for (const d of ['dg1', 'dg2']) {
+    const E = await etat3(prof3, d);
+    const noms = Object.keys(E.membres).sort().join();
+    const attendu = eleves3[d].map((m) => `s${m}`).sort().join();
+    if (noms !== attendu) throw new Error(`${d} : membres ${noms}, attendus ${attendu}`);
+  }
+  if (await etatClasse(prof3)) throw new Error('une partie « classe entière » a été créée à tort');
+  sans2();
+});
+
+await v('stratelog demi-groupes : un élève de 2GATL2 joue dans la partie de 2GATL2 (son blason arrive dans cette partie seulement)', async () => {
+  const p = await ctx3.newPage();
+  p.setDefaultTimeout(6000);
+  veille(p, 'sc4');
+  await p.goto(BASE);
+  await p.waitForSelector('#mat, #btnDeco', { timeout: 8000 });
+  if (await p.$('#btnDeco')) await p.click('#btnDeco');
+  await p.waitForSelector('#mat');
+  await p.fill('#mat', 'sc4'); await p.fill('#code', '1234');
+  await p.click('#btnEleve');
+  await p.waitForSelector('text=Bonjour');
+  await ouvrir2(p);
+  await p.waitForSelector('text=Votre ville');
+  await p.click('[data-fig="7"]'); await p.click('[data-teinte="azur"]'); await p.click('#validerville');
+  await prof3.selectOption('[data-demi-partie]', 'dg2');
+  await prof3.waitForFunction(() => !document.querySelector('.strat main').textContent.includes('il manque') || true);
+  await prof3.waitForTimeout(800);
+  const E2 = await etat3(prof3, 'dg2'); const E1 = await etat3(prof3, 'dg1');
+  const mat2 = E2.villes.some((x) => x.blason && x.blason.fig === 7);
+  const mat1 = E1.villes.some((x) => x.blason && x.blason.fig === 7);
+  if (!mat2 || mat1) throw new Error(`blason 7 : dans 2GATL2 ${mat2}, dans 2GATL1 ${mat1}`);
+  sans2();
+});
+
+await ctx3.close();
 }
