@@ -202,4 +202,154 @@ await v('stratelog : la saison suivante remet les villes à zéro après le tour
 });
 
 await ctxS.close();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Deux groupes jouent EN MÊME TEMPS (essai demandé par Tristan le 15/12/2026 : deux groupes à la séance du lendemain).
+// Chaque groupe a sa partie (`jeux/{groupe}/…`) ; le même enseignant mène les deux, chacun dans son onglet. On joue une
+// saison dans les deux (trois élèves par groupe : trois villes d'un élève, le minimum de la règle) en entrelaçant les gestes, et on vérifie qu'une partie ne déborde jamais sur l'autre.
+const G = ['strat-A', 'strat-B'];
+const FIG = [3, 5];
+const eleves2 = { [G[0]]: [['sa1', 'Alice', 'Martin'], ['sa2', 'Bilal', 'Durand'], ['sa3', 'Inès', 'Lopez']], [G[1]]: [['sb1', 'Chloé', 'Petit'], ['sb2', 'Diego', 'Roux'], ['sb3', 'Hugo', 'Bernard']] };
+const ctx2 = await nav.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+await ctx2.route(`**/activites/${AID}.js*`, async (route) => {
+  const r = await route.fetch();
+  await route.fulfill({ response: r, body: (await r.text()).replace(/pret:\s*false,/, "pret: true, ouverture: 'prof',") });
+});
+await forcerCatalogue(ctx2, (entrees) => { const e = entrees.find((x) => x.meta.id === AID); e.meta.pret = true; e.meta.ouverture = 'prof'; });
+const init = await ctx2.newPage();
+await init.goto(BASE);
+await init.waitForSelector('#btnProf', { timeout: 8000 });
+await init.evaluate(({ eleves2, G, AID }) => {
+  const u = {}; const g = {};
+  u.sprof = { role: 'prof', email: 'strat2@prepalog.local', nom: 'Seigneur', prenom: 'Prof', groupes: G };
+  G.forEach((gid, i) => {
+    eleves2[gid].forEach(([m, p, n]) => { u[`s${m}`] = { role: 'eleve', matricule: m, code: '1234', prenom: p, nom: n, groupes: [gid] }; });
+    g[gid] = { nom: `STRAT ${gid}`, annee: '2026', niveau: '2de', profs: ['sprof'], code: `STR${i}`, ouverts: { [AID]: true }, equipes: {} };
+  });
+  localStorage.setItem('prepalog:users', JSON.stringify(u));
+  localStorage.setItem('prepalog:groupes', JSON.stringify(g));
+}, { eleves2, G, AID });
+await init.close();
+
+const surveiller2 = [];
+const veille = (p, qui) => {
+  p.on('pageerror', (e) => surveiller2.push(`${qui} PAGEERROR: ${e.message}`));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) surveiller2.push(`${qui} CONSOLE: ${m.text()}`); });
+};
+const sans2 = () => { if (surveiller2.length) throw new Error(surveiller2.splice(0).join(' | ')); };
+const etat2 = (p, gid) => p.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}'); return t.etat ? JSON.parse(t.etat.json) : null; }, `prepalog:jeux/${gid}/${AID}/seigneur`);
+const ouvrir2 = async (p) => {
+  await p.click('[data-rub="stratelog"]');
+  if (await p.$(`[data-act="${AID}"]`)) await p.click(`[data-act="${AID}"]`);
+  await p.waitForSelector('.strat main');
+};
+
+// Un onglet Seigneur par groupe : le groupe actif est lu au chargement de l'onglet.
+const profs = {};
+for (const gid of G) {
+  const p = await ctx2.newPage();
+  p.setDefaultTimeout(6000);
+  veille(p, `prof ${gid}`);
+  await p.goto(BASE);
+  await p.waitForSelector('#btnProf, #btnDeco', { timeout: 8000 });
+  if (await p.$('#btnDeco')) await p.click('#btnDeco');
+  await p.evaluate((g) => localStorage.setItem('prepalog:groupe:sprof', g), gid);
+  await p.waitForSelector('#btnProf');
+  await p.fill('#mail', 'strat2@prepalog.local');
+  await p.click('#btnProf');
+  await p.waitForSelector('#btnProfEspace');
+  await ouvrir2(p);
+  profs[gid] = p;
+}
+
+await v('stratelog 2 groupes : chaque Seigneur prépare SA partie, avec les élèves de SON groupe seulement', async () => {
+  for (const gid of G) {
+    await profs[gid].waitForSelector('#hasard');
+    const t = await profs[gid].textContent('.strat main');
+    if (!/3 élèves dans le groupe/.test(t)) throw new Error(`${gid} effectif lu : ${t.slice(0, 160)}`);
+  }
+  for (const gid of G) { await profs[gid].click('#hasard'); await profs[gid].waitForSelector('#pretes:not([disabled])'); await profs[gid].click('#pretes'); }
+  for (const gid of G) {
+    await profs[gid].waitForSelector('text=Avant d’ouvrir le tour');
+    const E = await etat2(profs[gid], gid);
+    const noms = Object.keys(E.membres).sort().join();
+    const attendu = eleves2[gid].map(([m]) => `s${m}`).sort().join();
+    if (noms !== attendu) throw new Error(`${gid} : membres ${noms}, attendus ${attendu}`);
+  }
+  sans2();
+});
+
+const postes = {};
+await v('stratelog 2 groupes : les élèves des deux groupes choisissent leur blason en même temps, chaque partie garde le sien', async () => {
+  for (const gid of G) {
+    for (const [m] of eleves2[gid]) {
+      const p = await ctx2.newPage();
+      p.setDefaultTimeout(6000);
+      veille(p, m);
+      await p.goto(BASE);
+      await p.waitForSelector('#mat, #btnDeco', { timeout: 8000 });
+      if (await p.$('#btnDeco')) await p.click('#btnDeco');
+      await p.waitForSelector('#mat');
+      await p.fill('#mat', m); await p.fill('#code', '1234');
+      await p.click('#btnEleve');
+      await p.waitForSelector('text=Bonjour');
+      await ouvrir2(p);
+      postes[m] = p;
+    }
+  }
+  for (const [i, gid] of G.entries()) {
+    const E = await etat2(profs[gid], gid);
+    const vus = new Set();
+    for (const [m] of eleves2[gid]) {
+      const p = postes[m]; await p.waitForSelector('text=Votre ville');
+      const id = E.membres[`s${m}`];
+      if (vus.has(id)) continue;
+      vus.add(id);
+      await p.click(`[data-fig="${FIG[i]}"]`);
+      await p.click(`[data-teinte="${i ? 'azur' : 'gueules'}"]`);
+      await p.click('#validerville');
+    }
+  }
+  for (const gid of G) await profs[gid].waitForFunction(() => !document.querySelector('.strat main').textContent.includes('il manque'));
+  for (const [i, gid] of G.entries()) {
+    const E = await etat2(profs[gid], gid);
+    if (!E.villes.every((x) => x.blason && x.blason.fig === FIG[i])) throw new Error(`${gid} : ${JSON.stringify(E.villes.map((x) => x.blason))}`);
+  }
+  sans2();
+});
+
+await v('stratelog 2 groupes : le tour s’ouvre dans les deux ; résoudre le groupe A ne touche pas le groupe B', async () => {
+  for (const gid of G) await profs[gid].click('#ouvrir');
+  for (const gid of G) await profs[gid].waitForSelector('#forcer');
+  // Groupe A : forcer, clore, résoudre. Groupe B reste ouvert pendant ce temps.
+  const [a, b] = G;
+  await profs[a].click('#forcer');
+  await profs[a].waitForSelector('#clore:not([disabled])');
+  await profs[a].click('#clore');
+  await profs[a].waitForSelector('#resoudre');
+  await profs[a].click('#resoudre');
+  await profs[a].waitForSelector('#suivant');
+  const EA = await etat2(profs[a], a); const EB = await etat2(profs[b], b);
+  if (EA.phase !== 'resolu' || !EA.journal) throw new Error(`A : phase ${EA.phase}`);
+  if (EB.phase === 'resolu' || EB.journal) throw new Error(`B a suivi A : phase ${EB.phase}`);
+  // Les élèves de B ne voient aucune chronique ; ceux de A, oui.
+  for (const [m] of eleves2[a]) await postes[m].waitForFunction(() => /Chronique|chronique/.test(document.querySelector('.strat main').textContent));
+  for (const [m] of eleves2[b]) {
+    const t = await postes[m].textContent('.strat main');
+    if (/Chronique|chronique/.test(t)) throw new Error(`${m} (groupe B) voit la chronique de A`);
+  }
+  // Groupe B : le bouton « forcer » est toujours là, sa partie n'a pas bougé ; on la résout à son tour.
+  await profs[b].click('#forcer');
+  await profs[b].waitForSelector('#clore:not([disabled])');
+  await profs[b].click('#clore');
+  await profs[b].waitForSelector('#resoudre');
+  await profs[b].click('#resoudre');
+  await profs[b].waitForSelector('#suivant');
+  const EB2 = await etat2(profs[b], b); const EA2 = await etat2(profs[a], a);
+  if (EB2.phase !== 'resolu') throw new Error(`B : phase ${EB2.phase}`);
+  if (JSON.stringify(EA2) !== JSON.stringify(EA)) throw new Error('la partie A a changé quand B a été résolue');
+  sans2();
+});
+
+await ctx2.close();
 }
