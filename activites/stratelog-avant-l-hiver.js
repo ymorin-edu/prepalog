@@ -21,7 +21,7 @@ export const meta = {
   notation: 'prof',
   portee: 'groupe',
   tables: {},
-  pret: false,
+  pret: true, ouverture: 'prof',
 };
 
 export function rendre(hote, ctx) { monter(hote, ctx); }
