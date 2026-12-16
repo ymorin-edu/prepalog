@@ -62,3 +62,9 @@ test('présence : un élève non vu depuis 20 minutes n’est pas présent à l�
   const E2 = P.ouvrirTour(E, L, T0);
   assert.deepEqual(E2.presents.A, ['u0']);
 });
+
+test('livraison : la quantité reçue part avec le registre, par livraison arrivée', () => {
+  const dr = { ops: [], chantiers: [], equipes: {}, coup: null, reserve: false, recep: { l1_0: '45' }, reg: { besoin: '', grenier: '', halle: '', caisse: '' } };
+  assert.deepEqual(P.decisionsDe(dr).registre.recep, { l1_0: 45 });
+  assert.deepEqual(P.partEcrite('I', dr, 2, 5).recep, { l1_0: '45' });
+});

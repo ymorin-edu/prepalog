@@ -21,10 +21,10 @@ export const SAIS_COURT = ['Fondation', 'Été', 'Automne', 'Hiver', 'Printemps'
 export const ROMAIN = ['I', 'II', 'III', 'IV', 'V'];
 
 export const METHODES = {
-  equipes: 'Une équipe = 10 habitants. L’été, 3 équipes par champ ; l’automne, 1 par champ ; l’hiver et au printemps, aucune. Au quai, une équipe décharge une charrette : compte les charrettes qui attendent et celles que tu achètes ce tour. Une équipe libre ne produit rien.',
+  equipes: 'Une équipe = 10 habitants. L’été, 3 équipes par champ ; l’automne, 1 par champ ; l’hiver et au printemps, aucune. Au quai, une équipe décharge une charrette : compte les charrettes qui attendent déjà au quai : ce que tu commandes ce tour arrivera au suivant. Une équipe libre ne produit rien.',
   besoin: 'Habitants ÷ 2, arrondi au nombre entier au-dessus. L’hiver, multiplie ce résultat par 1,5 et arrondis encore au-dessus.',
-  grenier: 'Places du grenier − (grain en stock + grain acheté ce tour − grain vendu ce tour). On compte le grain acheté même s’il attend encore au quai.',
-  recu: 'Additionne ce que contient vraiment chaque charrette (le détail des charrettes), pas ce qui est écrit sur le bon de livraison. Si c’est moins que la commande, coche « Émettre une réserve » : le Marché relivrera le manquant.',
+  grenier: 'Places du grenier − (grain en stock + grain déjà en route + grain acheté ce tour − grain vendu ce tour). Le grain en route attend au quai ou chez le Marché : on le compte, même s’il n’est pas encore au grenier.',
+  recu: 'Les charrettes commandées au tour précédent viennent d’arriver. Additionne ce que contient vraiment chaque charrette (le détail des charrettes), pas ce qui est écrit sur le bon de livraison. Si c’est moins que le bon, coche « Émettre une réserve » : le Marché relivrera le manquant.',
   charrettes: 'Quantité ÷ 20, arrondi au-dessus. 45 unités ne tiennent pas dans 2 charrettes : il en faut 3. Le Marché charge exactement le nombre écrit.',
   cout: 'Quantité × prix de la saison + charrettes × 2 deniers de transport.',
   recette: 'Quantité × prix de la saison − charrettes × 2 deniers de transport.',
@@ -76,7 +76,7 @@ export const RAPPORTE = {
 export const BUTINS_LIB = [['pierre', '10 pierre', 'pierre'], ['grain', '10 sacs de grain', 'grain'], ['bois', '30 bois', 'bois'], ['impot', 'son impôt du tour', 'deniers']];
 
 export const LIB = { besoin: 'Besoin en grain', grenier: 'Place au grenier', caisse: 'Reste en caisse', halle: 'Place à la halle', reserve: 'Réserve' };
-export const libCase = (c) => LIB[c] || c.replace(/^achat(\d+)\.(\w+)$/, (_, i, k) => `Achat ${+i + 1} : ${({ charrettes: 'charrettes', cout: 'coût', recu: 'quantité reçue' })[k]}`)
+export const libCase = (c) => LIB[c] || c.replace(/^recep\.l(\d+)_(\d+)$/, (_, t, i) => `Livraison du tour ${t}, achat ${+i + 1} : quantité reçue`).replace(/^achat(\d+)\.(\w+)$/, (_, i, k) => `Achat ${+i + 1} : ${({ charrettes: 'charrettes', cout: 'coût' })[k]}`)
   .replace(/^vente(\d+)\.(\w+)$/, (_, i, k) => `Vente ${+i + 1} : ${({ charrettes: 'charrettes', recette: 'recette' })[k]}`);
 export const aff = (x) => (x === true ? 'oui' : x === false ? 'non' : x ?? '—');
 

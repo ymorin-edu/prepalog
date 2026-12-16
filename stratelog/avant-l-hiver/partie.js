@@ -195,7 +195,8 @@ export function brouillon(E, L, id, tit) {
   // Sans tour précédent joué (début de partie, ville qui dormait), les équipes de départ : 9 aux champs, 1 au bûcheron.
   const defaut = E.equipesPrec[id] || { champ: 9, bucheron: 1 };
   return {
-    ops: (M.ops || []).map((o) => ({ ...o, recu: I.recus && I.recus[o.id] !== undefined ? I.recus[o.id] : '' })),
+    ops: (M.ops || []).map((o) => ({ ...o })),
+    recep: { ...(I.recep || {}) },     // quantité reçue, par livraison arrivée (clé = lot)
     chantiers: (O.chantiers || []).map((c) => c.k),
     places: (O.chantiers || []).map((c) => c.place || null),
     equipes: I.equipes ? { champ: 0, dech: 0, bucheron: 0, carriere: 0, atelier: 0, guet: 0, ...I.equipes } : equipesBornees(v, saison, defaut),
@@ -208,7 +209,7 @@ export function brouillon(E, L, id, tit) {
 export function partEcrite(r, dr, t, maintenant) {
   const base = { tour: t, t: maintenant };
   if (r === 'I') return { ...base, equipes: { ...dr.equipes }, reserve: !!dr.reserve, besoin: dr.reg.besoin, grenier: dr.reg.grenier,
-    recus: Object.fromEntries(dr.ops.filter((o) => o.sens === 'achat').map((o) => [o.id, o.recu ?? ''])) };
+    recep: { ...(dr.recep || {}) } };
   if (r === 'M') return { ...base, ops: dr.ops.map(({ recu, ...o }) => ({ ...o })) };
   if (r === 'O') return { ...base, chantiers: dr.chantiers.map((k, i) => ({ k, place: dr.places[i] || null })), halle: dr.reg.halle };
   return { ...base, coup: dr.coup ? { ...dr.coup } : null, caisse: dr.reg.caisse };
@@ -227,7 +228,8 @@ export function decisionsDe(dr) {
     coup: dr.coup && dr.coup.cible && dr.coup.butin ? { ...dr.coup } : null,
     reserve: dr.reserve,
     registre: { besoin: num(dr.reg.besoin), grenier: num(dr.reg.grenier), halle: num(dr.reg.halle), caisse: num(dr.reg.caisse),
-      achats: achats.map((o) => ({ cout: num(o.montant), recu: num(o.recu) })), ventes: ventes.map((o) => ({ recette: num(o.montant) })) },
+      recep: Object.fromEntries(Object.entries(dr.recep || {}).map(([k, x]) => [k, num(x)])),
+      achats: achats.map((o) => ({ cout: num(o.montant) })), ventes: ventes.map((o) => ({ recette: num(o.montant) })) },
   };
 }
 // Ce qui empêche le dépôt (registre rouge).

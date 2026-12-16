@@ -48,7 +48,7 @@ export function jouer(p, id) {
   if (pa && bois < 40) acheter('bois', 30);   // stock après chantiers, comme la v15
   // Équipes, dans l'ordre « prévoyant » de la v15.
   let E = R.equipesDe(v.hab);
-  const quai = v.quai.length + v.aRelivrer.length + d.achats.reduce((a, x) => a + x.charrettes, 0);
+  const quai = v.quai.length + v.aRelivrer.length;   // ce qu'on commande ce tour arrive au suivant
   const besoins = { champ: R.equipesParChamp(s) * v.bats.champ, dech: quai, atelier: v.bats.atelier || 0,
     carriere: s === 'Hiver' ? 0 : (v.bats.carriere || 0), bucheron: v.bats.bucheron || 0 };
   for (const [poste, b] of Object.entries(besoins)) { const x = Math.min(b, E); d.equipes[poste] = x; E -= x; }

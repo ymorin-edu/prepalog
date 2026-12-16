@@ -384,7 +384,7 @@ function monterPartie(hote, ctx, demi, groupeObj) {
       if (id === 'validerville') return validerVille();
       if (d.eq) return modifier('I', (dr) => { dr.equipes[d.eq] = Math.max(0, (dr.equipes[d.eq] || 0) + Number(d.pas)); });
       if (d.ajoutOp) {
-        modifier('M', (dr) => { dr.ops.push({ id: `o${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, sens: d.ajoutOp, m: d.m || 'grain', q: '', ch: '', montant: '', recu: '' }); });
+        modifier('M', (dr) => { dr.ops.push({ id: `o${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, sens: d.ajoutOp, m: d.m || 'grain', q: '', ch: '', montant: '' }); });
         setTimeout(() => { const n = racine.querySelectorAll('[id^="q"]'); const x = n[n.length - 1]; if (x) { x.focus(); x.scrollIntoView({ block: 'center' }); } }, 50);
         return;
       }
@@ -429,9 +429,11 @@ function monterPartie(hote, ctx, demi, groupeObj) {
       if (id === 'reserve') return modifier('I', (dr) => { dr.reserve = x.checked; });
       if (id === 'coup') return modifier('B', (dr) => { dr.coup = x.checked ? { cible: '', butin: '' } : null; });
       if (['besoin', 'grenier', 'halle', 'caisse'].includes(id)) return modifier(ROLE_DU_CHAMP[id], (dr) => { dr.reg[id] = x.value; });
-      const m = id.match(/^(q|ch|mt|recu)(\d+)$/);
+      const lot = id.match(/^recu-(l\d+_\d+)$/);
+      if (lot) return modifier('I', (dr) => { dr.recep = { ...(dr.recep || {}), [lot[1]]: x.value }; });
+      const m = id.match(/^(q|ch|mt)(\d+)$/);
       if (m) {
-        const champ = { q: 'q', ch: 'ch', mt: 'montant', recu: 'recu' }[m[1]];
+        const champ = { q: 'q', ch: 'ch', mt: 'montant' }[m[1]];
         return modifier(ROLE_DU_CHAMP[m[1]], (dr) => { const o = dr.ops[Number(m[2])]; if (o) o[champ] = x.value; });
       }
       return;

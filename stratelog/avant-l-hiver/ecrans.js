@@ -36,7 +36,7 @@ function aFaire(C, r) {
     L.push({ t: `Placer toutes les équipes (${tot} sur ${R.equipesDe(v.hab)})`, ok: tot === R.equipesDe(v.hab), m: METHODES.equipes });
     L.push({ t: 'Besoin en grain de la saison', ok: rempli(dr.reg.besoin), m: METHODES.besoin, calc: true });
     L.push({ t: 'Place restante au grenier', ok: rempli(dr.reg.grenier), m: METHODES.grenier, calc: true });
-    achats.forEach(([o, i]) => L.push({ t: `Quantité reçue, achat ${i + 1}`, ok: rempli(o.recu), m: METHODES.recu }));
+    R.lotsArrives(v, C.E.partie.tour).forEach((l) => L.push({ t: `Quantité reçue, livraison de ${NOMS_M[l.m] || l.m}`, ok: rempli((dr.recep || {})[l.lot]), m: METHODES.recu }));
   }
   if (r === 'M') {
     L.push({ t: 'Décider avec la ville quoi acheter ou vendre', info: true, m: 'Chaque achat ou vente coûte 1 point d’action. Les prix de la saison sont affichés au Marché.' });
@@ -116,7 +116,7 @@ function ongletI(C) {
   const tot = Object.values(e).reduce((a, n) => a + n, 0); const dispo = R.equipesDe(v.hab); const libres = dispo - tot;
   const d = P.decisionsDe(C.dr);
   const max = P.postesMax(v, s);
-  const aDecharger = v.quai.length + v.aRelivrer.length + d.achats.reduce((a, x) => a + x.charrettes, 0);
+  const aDecharger = v.quai.length + v.aRelivrer.length;   // ce qu'on commande ce tour arrive au suivant
   const recolte = () => { let r = e.champ; let q = 0; for (let k = 0; k < v.bats.champ; k++) { const n = Math.min(R.equipesParChamp(s), r); r -= n; q += R.recolteParChamp(s, null, n); } return q; };
   const effet = {
     champ: () => R.equipesParChamp(s) ? `${bien('grain', 22)}<span>Ce tour : <b>${recolte()} sacs</b> récoltés</span>` : `<span>Rien à récolter cette saison : les champs dorment.</span>`,
@@ -142,18 +142,14 @@ function ongletI(C) {
   }).join('');
   const reserveEq = `<div class="pool ${libres ? '' : 'vide'}"><div class="pool-texte">${libres ? `<b>${libres} équipe${libres > 1 ? 's' : ''} à placer</b> sur ${dispo}` : `<b>Toutes les équipes sont placées</b> (${dispo})`}<span class="note">10 habitants = 1 équipe. Une équipe libre ne produit rien.</span></div>
     <div class="pool-pions">${Array.from({ length: Math.max(0, libres) }, () => `<span class="libre">${petitPaysan('dech', 30)}</span>`).join('')}</div></div>`;
-  // Réception : un bon de livraison par achat.
-  const iE = R.achatEnEcart(v, d.achats, E.partie.tour, E.partie.ecart[C.id]);
-  let recep = ''; let ia = -1; let nb = 0;
-  C.dr.ops.forEach((o, i) => {
-    if (o.sens !== 'achat') return;
-    const valide = NOMS_M[o.m] && num(o.q) > 0; if (valide) ia++;
-    const l = valide && num(o.ch) > 0 ? R.livrer(d.achats[ia], { tour: E.partie.tour, ecart: ia === iE }) : null;
-    recep += `<div class="bon livraison" style="--penche:${nb++ % 2 ? 0.6 : -0.5}deg"><div class="bon-tete">${bien(o.m, 34)}<div><div class="bon-titre">Bon de livraison · achat ${i + 1}</div><div class="note">${valide ? `commandé : ${num(o.q)} ${UNITE[o.m]}` : 'le Marchand n’a pas encore rempli ce bon'}</div></div></div>
-      ${l ? `<div class="convoi-arrive"><span class="note">Charrettes arrivées au quai :</span>${l.charrettes.map(petiteCharrette).join('')}${l.reste ? `<span class="note">${l.reste} n’ont pas tenu dans les charrettes</span>` : ''}</div>` : ''}
-      ${caseNum(C, `recu${i}`, 'Quantité reçue', o.recu, 'I')}</div>`;
+  // Réception : un bon de livraison par commande arrivée ce tour (passée au tour précédent).
+  let recep = ''; let nb = 0;
+  R.lotsArrives(v, E.partie.tour).forEach((l) => {
+    recep += `<div class="bon livraison" style="--penche:${nb++ % 2 ? 0.6 : -0.5}deg"><div class="bon-tete">${bien(l.m, 34)}<div><div class="bon-titre">Bon de livraison · commande du tour précédent</div><div class="note">annoncé : ${l.bon} ${UNITE[l.m]}</div></div></div>
+      <div class="convoi-arrive"><span class="note">Charrettes arrivées au quai :</span>${l.charrettes.map(petiteCharrette).join('')}</div>
+      ${caseNum(C, `recu-${l.lot}`, 'Quantité reçue', (C.dr.recep || {})[l.lot] ?? '', 'I')}</div>`;
   });
-  const quai = v.quai.length ? `<div class="convoi-arrive"><span class="note">Déjà au quai depuis le tour précédent :</span>${v.quai.map(petiteCharrette).join('')}</div>` : '';
+  const quai = v.quai.length ? `<div class="convoi-arrive"><span class="note">Au quai, à décharger ce tour :</span>${v.quai.map(petiteCharrette).join('')}</div>` : '';
   const reception = recep ? `<h3>Réception au quai</h3><div class="bons">${recep}</div>
     <label class="tampon-reserve"><input type="checkbox" id="reserve" ${C.dr.reserve ? 'checked' : ''} ${dis(C, 'I')}><span><b>Émettre une réserve</b><small>Coche si une livraison ne correspond pas au bon : il manque des marchandises.</small></span></label>` : '';
   const mvt = C.dr.ops.map((o, i) => [o, i]).filter(([o]) => o.m === 'grain' && num(o.q) > 0)
@@ -285,9 +281,9 @@ function ongletR(C) {
   const tot = Object.values(dr.equipes).reduce((a, x) => a + x, 0);
   const qui = (r) => (C.tit && C.tit.role[r] ? `<span class="note">${C.tit.role[r] === C.moi.uid ? 'toi' : nomDe(C, C.tit.role[r])}</span>` : '');
   const bloc = (r, icone, lignes) => `<section class="reg-role"><header>${logo(icone, 26)}<h4>${ROLES[r]}</h4>${qui(r)}${C.rendu || !C.peut(r) ? '' : `<button type="button" class="petit" data-onglet="${r}">Aller remplir</button>`}</header><ul>${lignes}</ul></section>`;
-  const recus = dr.ops.map((o, i) => [o, i]).filter(([o]) => o.sens === 'achat');
+  const recus = R.lotsArrives(v, t);
   const I = info('Équipes placées', `${tot} sur ${R.equipesDe(v.hab)}`) + ligne('Besoin en grain de la saison', dr.reg.besoin, 'sacs') + ligne('Place restante au grenier', dr.reg.grenier, 'sacs')
-    + recus.map(([o, i]) => ligne(`Quantité reçue, achat ${i + 1}`, o.recu, o.m)).join('');
+    + recus.map((l) => ligne(`Quantité reçue, livraison de ${NOMS_M[l.m] || l.m}`, (dr.recep || {})[l.lot], l.m)).join('');
   const M = dr.ops.length ? dr.ops.map((o, i) => `<li class="sous">${o.sens === 'achat' ? 'Achat' : 'Vente'} ${i + 1} : ${rempli(o.q) ? `${ech(o.q)} ` : ''}${o.m}</li>`
       + ligne('Charrettes', o.ch) + ligne(o.sens === 'achat' ? 'Coût, transport compris' : 'Recette, transport déduit', o.montant, 'deniers')).join('')
     : info('Achats et ventes', 'aucun ce tour');
@@ -319,7 +315,7 @@ function fiche(C, k) {
     <button type="button" data-eq="${poste}" data-pas="1" aria-label="Ajouter une équipe" ${dis(C, 'I')} ${tot < dispo && e[poste] < max[poste] ? '' : 'disabled'}>+</button></div></div>
     ${C.peut('I') ? '' : '<p class="note" style="color:inherit">Les équipes sont placées par l’Intendant des greniers.</p>'}` : '';
   const corps = k === 'quai'
-    ? `<p>Une équipe décharge une charrette. Une charrette qui n’est pas déchargée attend la saison suivante.</p>
+    ? `<p>Une équipe décharge une charrette arrivée le tour d’avant. Ce que tu commandes ce tour arrive au quai au tour suivant. Une charrette qui n’est pas déchargée attend la saison suivante.</p>
        <p>Au quai : ${v.quai.length ? v.quai.map(petiteCharrette).join(' ') : 'aucune charrette'}${v.aRelivrer.length ? ` · relivraison annoncée : ${v.aRelivrer.map((x) => x.q + ' ' + UNITE[x.m]).join(', ')}` : ''}.</p>`
     : `<div class="grand"><svg viewBox="0 0 ${w * 100} ${h * 100}" role="img" aria-label="${B.nom}"><use href="#d-${k === 'choeur' && v.bats.nef ? 'nef' : k}"/></svg></div>
        <dl><dt>Coût</dt><dd>${B.d} deniers${B.b ? ` · ${B.b} bois` : ''}${B.p ? ` · ${B.p} pierre` : ''}</dd><dt>Effet</dt><dd>${EFFETS[k]}</dd>

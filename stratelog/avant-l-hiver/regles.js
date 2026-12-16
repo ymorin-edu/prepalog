@@ -106,7 +106,7 @@ export function villeDeDepart() {
   return {
     hab: 100, deniers: 300, grain: 80, bois: 40, pierre: 20, drap: 0,
     bats: { champ: 3, bucheron: 1 }, enCours: [], rep: 10, log: 120, capGrain: 150, capHalle: 100,
-    quai: [],            // charrettes en attente : { m, q, tour, origine: 'achat'|'butin'|'relivraison'|'reste', achat? }
+    quai: [],            // charrettes au quai : { m, q, tour, origine: 'achat'|'butin'|'relivraison'|'reste', achat?, lot?, nominal? } ; une charrette ne se décharge qu'à partir du tour suivant son arrivée (c.tour < tour)
     aRelivrer: [],       // manquant d'une livraison avec écart, relivré au tour suivant si la réserve est juste
     resteMarche: [],     // marchandise payée qui n'a pas tenu dans les charrettes écrites : livrée au tour suivant
     bonus: 0, famines: 0, ecartFait: false,
@@ -171,7 +171,7 @@ export function livrer(achat, { tour, ecart = false } = {}) {
   const charrettes = [];
   for (let k = 0; k < n; k++) {
     const q = Math.max(0, Math.min(CHARRETTE, charge - k * CHARRETTE));
-    charrettes.push({ m: achat.m, q, tour, origine: 'achat' });
+    charrettes.push({ m: achat.m, q, nominal: q, tour, origine: 'achat' });
   }
   let manque = 0;
   if (ecart && charrettes.length) {
@@ -189,6 +189,24 @@ export function achatEnEcart(v, achats, tour, tourEcart) {
   return achats.findIndex((a) => (a.m === 'bois' || a.m === 'pierre') && a.q >= 10);
 }
 
+// Ce qui est en route vers le grenier ou la halle : au quai, à relivrer, ou resté chez le Marché (décision du 16/12/2026 :
+// tout ce qui est commandé arrive au tour suivant, donc il faut le compter dans la place restante).
+export function enRoute(v, m) {
+  return v.quai.filter((c) => c.m === m).reduce((s, c) => s + c.q, 0)
+    + v.aRelivrer.filter((x) => x.m === m).reduce((s, x) => s + x.q, 0)
+    + v.resteMarche.filter((x) => x.m === m).reduce((s, x) => s + x.q, 0);
+}
+// Les livraisons arrivées au quai pour ce tour (commandées au tour précédent) : un bon de livraison par achat.
+// bon = ce que le Marché annonce, recu = ce que contiennent vraiment les charrettes.
+export function lotsArrives(v, tour) {
+  const lots = new Map();
+  v.quai.filter((c) => c.origine === 'achat' && c.lot && c.tour === tour - 1).forEach((c) => {
+    const l = lots.get(c.lot) || { lot: c.lot, m: c.m, bon: 0, recu: 0, charrettes: [] };
+    l.bon += c.nominal ?? c.q; l.recu += c.q; l.charrettes.push(c); lots.set(c.lot, l);
+  });
+  return [...lots.values()].map((l) => ({ ...l, manque: l.bon - l.recu }));
+}
+
 // ------------------------------------------------- dépôt : ce qui sort tout de suite
 // Coût, recette, charrettes : ce que vaut chaque opération, au prix de la saison (sans la carte, tirée après le dépôt).
 export function coutAchat(a, saison) { return a.q * prix(a.m, saison) + Math.max(0, a.charrettes || 0) * COUT_CHARRETTE; }
@@ -203,25 +221,22 @@ export function attendus(partie, id, d) {
   const v = partie.etat[id];
   const tour = partie.tour;
   const saison = saisonDu(tour);
-  const iEcart = achatEnEcart(v, d.achats, tour, partie.ecart[id]);
-  const achats = d.achats.map((a, i) => {
-    const l = livrer(a, { tour, ecart: i === iEcart });
-    return { charrettes: charrettesPour(a.q), cout: a.q * prix(a.m, saison) + charrettesPour(a.q) * COUT_CHARRETTE,
-      recu: l.charrettes.reduce((s, c) => s + c.q, 0) };
-  });
+  const achats = d.achats.map((a) => ({ charrettes: charrettesPour(a.q), cout: a.q * prix(a.m, saison) + charrettesPour(a.q) * COUT_CHARRETTE }));
+  const lots = lotsArrives(v, tour);
+  const recep = lots.map((l) => ({ lot: l.lot, recu: l.recu }));
   const ventes = d.ventes.map((a) => ({ charrettes: charrettesPour(a.q),
     recette: a.q * prix(a.m, saison) - charrettesPour(a.q) * COUT_CHARRETTE }));
   const mv = (m) => d.achats.filter((a) => a.m === m).reduce((s, a) => s + a.q, 0)
     - d.ventes.filter((a) => a.m === m).reduce((s, a) => s + qVendue(a), 0);
   const chantier = (k) => d.chantiers.reduce((s, b) => s + BATIMENTS[b][k], 0);
-  const halle = v.capHalle - (v.bois + v.pierre + v.drap + mv('bois') + mv('pierre') + mv('drap') - chantier('b') - chantier('p'));
+  const halle = v.capHalle - (v.bois + v.pierre + v.drap + enRoute(v, 'bois') + enRoute(v, 'pierre') + enRoute(v, 'drap') + mv('bois') + mv('pierre') + mv('drap') - chantier('b') - chantier('p'));
   return {
     besoin: besoinGrain(v.hab, saison),
-    grenier: v.capGrain - (v.grain + mv('grain')),
+    grenier: v.capGrain - (v.grain + enRoute(v, 'grain') + mv('grain')),
     halle,
     caisse: caisseApresDepot(v, d, saison),
-    achats, ventes,
-    reserve: iEcart >= 0,
+    achats, ventes, recep,
+    reserve: lots.some((l) => l.manque > 0),
   };
 }
 
@@ -255,13 +270,13 @@ export function corriger(partie, id, d) {
   a.achats.forEach((x, i) => {
     voir(`achat${i}.charrettes`, x.charrettes, d.achats[i].charrettes);
     voir(`achat${i}.cout`, x.cout, (r.achats || [])[i]?.cout);
-    voir(`achat${i}.recu`, x.recu, (r.achats || [])[i]?.recu);
   });
   a.ventes.forEach((x, i) => {
     voir(`vente${i}.charrettes`, x.charrettes, d.ventes[i].charrettes);
     voir(`vente${i}.recette`, x.recette, (r.ventes || [])[i]?.recette);
   });
-  if (d.achats.length) voir('reserve', a.reserve, d.reserve);
+  a.recep.forEach((x) => voir(`recep.${x.lot}`, x.recu, (r.recep || {})[x.lot]));
+  if (a.recep.length) voir('reserve', a.reserve, d.reserve);
   return { juste: cases.every((c) => c.juste), cases, attendus: a };
 }
 
@@ -316,7 +331,7 @@ export function valider(partie, id, d) {
 export function equipesDOffice(v, saison) {
   let n = equipesDe(v.hab);
   const e = {};
-  const besoins = [['champ', equipesParChamp(saison) * (v.bats.champ || 0)], ['dech', v.quai.length],
+  const besoins = [['champ', equipesParChamp(saison) * (v.bats.champ || 0)], ['dech', v.quai.length + v.aRelivrer.length],
     ['atelier', v.bats.atelier || 0], ['carriere', saison === 'Hiver' ? 0 : (v.bats.carriere || 0)], ['bucheron', v.bats.bucheron || 0]];
   besoins.forEach(([poste, b]) => { const x = Math.min(b, n); e[poste] = x; n -= x; });
   return e;
@@ -354,7 +369,8 @@ export function resoudreTour(partie0, decisions, { carte = null, cible = null } 
   const charrettesMarche = {};
   actives.forEach((id) => {
     const v = E[id]; const d = D[id];
-    v.aRelivrer.forEach((x) => v.quai.push({ ...x, tour, origine: 'relivraison' }));
+    // Relivraison et reste du Marché : déjà en route depuis le tour précédent (relivraison : arrivée ce tour-ci, déchargeable tout de suite).
+    v.aRelivrer.forEach((x) => v.quai.push({ ...x, tour: tour - 1, origine: 'relivraison' }));
     v.aRelivrer = [];
     v.resteMarche.forEach((x) => {
       charrettesPour(x.q) && Array.from({ length: charrettesPour(x.q) }, (_, k) =>
@@ -364,17 +380,20 @@ export function resoudreTour(partie0, decisions, { carte = null, cible = null } 
     v.resteMarche = [];
     charrettesMarche[id] = 0;
     if (!d) return;
+    // Réception : les charrettes arrivées ce tour (commandées au tour précédent). Une réserve juste = le manquant est relivré au tour suivant.
+    lotsArrives(v, tour).forEach((l) => {
+      if (l.manque <= 0) return;
+      J[id].ecart = { m: l.m, commande: l.bon, manque: l.manque, reserve: !!d.reserve };
+      if (d.reserve) v.aRelivrer.push({ m: l.m, q: l.manque });
+    });
     const iEcart = achatEnEcart(v, d.achats, tour, partie.ecart[id]);
     d.achats.forEach((a, i) => {
       v.deniers -= coutAchat(a, saison);
       const l = livrer(a, { tour, ecart: i === iEcart });
-      l.charrettes.forEach((c) => v.quai.push({ ...c, achat: i }));
+      // Les charrettes partent maintenant et n'arrivent qu'au tour suivant (c.tour < tour pour se décharger).
+      l.charrettes.forEach((c) => v.quai.push({ ...c, achat: i, lot: `l${tour}_${i}` }));
       if (l.reste > 0) v.resteMarche.push({ m: a.m, q: l.reste });
-      if (i === iEcart) {
-        v.ecartFait = true;
-        J[id].ecart = { m: a.m, commande: a.q, manque: l.manque, reserve: !!d.reserve };
-        if (d.reserve) v.aRelivrer.push({ m: a.m, q: l.manque });
-      }
+      if (i === iEcart) v.ecartFait = true;
       charrettesMarche[id] += Math.max(0, a.charrettes || 0);
     });
     J[id].ventesBrutes = 0;
@@ -421,15 +440,16 @@ export function resoudreTour(partie0, decisions, { carte = null, cible = null } 
   actives.forEach((id) => {
     const v = E[id]; const d = D[id] || vide(); const j = J[id];
     const e = D[id] ? d.equipes : j.equipesDOffice;
-    // Déchargement : 1 équipe = 1 charrette, les plus anciennes d'abord. Route coupée : le bois et la pierre
-    // achetés ce tour ne se déchargent pas (ils arrivent au tour suivant).
+    // Déchargement : 1 équipe = 1 charrette, les plus anciennes d'abord ; seules se déchargent les charrettes arrivées au tour
+    // précédent ou avant (ce qu'on commande ce tour arrive au suivant). Route coupée : le bois et la pierre achetés qui devaient
+    // se décharger ce tour restent bloqués au quai.
     let cap = e.dech || 0;
     const restent = [];
     const routeCoupee = carte === 'route_coupee' && cible === id;
     j.decharge = [];
     v.quai.forEach((c) => {
-      const bloque = routeCoupee && c.tour === tour && c.origine === 'achat' && (c.m === 'bois' || c.m === 'pierre');
-      if (cap > 0 && !bloque) { cap -= 1; v[c.m] += c.q; j.decharge.push(c); } else restent.push(c);
+      const bloque = routeCoupee && c.origine === 'achat' && (c.m === 'bois' || c.m === 'pierre');
+      if (cap > 0 && !bloque && c.tour < tour) { cap -= 1; v[c.m] += c.q; j.decharge.push(c); } else restent.push(c);
     });
     v.quai = restent;
     // Vols de pierre, grain, bois.

@@ -57,40 +57,60 @@ test('premier été : 9 équipes aux champs, registre juste', () => {
   assert.equal(journal.B.registre.juste, false);              // cases vides = fausses
 });
 
-test('achat : charrettes, coût, quai, reste du Marché', () => {
+test('achat : charrettes, coût ; la livraison arrive au tour suivant, déchargée ce tour-là', () => {
   const p = partie();
-  const A = dec({ achats: [{ m: 'bois', q: 45, charrettes: 3 }], equipes: { champ: 8, dech: 2 },
-    registre: { besoin: 50, grenier: 70, caisse: 159, halle: -5, achats: [{ cout: 141, recu: 45 }] }, reserve: false });
-  const B = dec({ achats: [{ m: 'bois', q: 45, charrettes: 2 }], equipes: { dech: 2 } });
+  const A = dec({ achats: [{ m: 'bois', q: 45, charrettes: 3 }], equipes: { champ: 8 },
+    registre: { besoin: 50, grenier: 70, caisse: 159, halle: -5, achats: [{ cout: 141 }] }, reserve: false });
+  const B = dec({ achats: [{ m: 'bois', q: 45, charrettes: 2 }], equipes: { champ: 9 } });
   assert.deepEqual(R.valider(p, 'A', A), []);
   const { partie: q, journal } = R.resoudreTour(p, { A, B, C: dec() });
   assert.equal(journal.A.registre.juste, true, JSON.stringify(journal.A.registre.cases.filter((c) => !c.juste)));
-  assert.equal(q.etat.A.bois, 80);                            // 2 charrettes de 20 déchargées
-  assert.deepEqual(q.etat.A.quai.map((c) => c.q), [5]);       // la 3e attend
+  // Rien n'est arrivé : les 3 charrettes (20, 20, 5) sont au quai, le bois n'a pas bougé, le grain ne compte pas l'achat.
+  assert.equal(q.etat.A.bois, 40);
+  assert.deepEqual(q.etat.A.quai.map((c) => c.q), [20, 20, 5]);
   assert.equal(q.etat.A.grain, 157);                          // 80 + 133 − 50 = 163, 13 de trop → −6
   assert.equal(q.etat.A.deniers, 300 - 141 + 22);
-  // B n'a écrit que 2 charrettes : 40 chargés, payés 135 + 4, les 5 derniers arrivent au tour suivant.
+  // B n'a écrit que 2 charrettes : 40 chargés, payés 135 + 4, les 5 derniers suivront (reste du Marché).
   const casesB = Object.fromEntries(journal.B.registre.cases.map((c) => [c.cle, c]));
   assert.equal(casesB['achat0.charrettes'].juste, false);
   assert.equal(q.etat.B.deniers, 300 - 139 + 22);
   assert.deepEqual(q.etat.B.resteMarche, [{ m: 'bois', q: 5 }]);
-  const { partie: r } = R.resoudreTour(q, { A: dec(), B: dec({ equipes: { champ: 3, dech: 1 } }), C: dec() });
-  assert.equal(r.etat.B.bois, 83);                            // 85 + 20 pierre = 105 > 100 : moitié des 5 perdue
-  assert.equal(r.etat.B.deniers, 300 - 139 + 22 - 2 + 24);    // transport du reste payé à sa livraison (120 hab.)
+  // Tour suivant : la livraison est arrivée ; le registre demande la quantité reçue et la réserve ; 2 équipes déchargent.
+  const A2 = dec({ equipes: { champ: 3, dech: 2 }, registre: { recep: { l1_0: 45 } }, reserve: false });
+  assert.deepEqual(R.attendus(q, 'A', A2).recep, [{ lot: 'l1_0', recu: 45 }]);
+  assert.equal(R.attendus(q, 'A', A2).halle, 100 - (40 + 20 + 45));   // le bois au quai compte dans la place restante
+  const { partie: r, journal: j2 } = R.resoudreTour(q, { A: A2, B: dec({ equipes: { champ: 3, dech: 2 } }), C: dec() });
+  assert.equal(j2.A.registre.cases.find((c) => c.cle === 'recep.l1_0').juste, true);
+  assert.equal(r.etat.A.bois, 80);                            // 2 charrettes de 20 déchargées
+  assert.deepEqual(r.etat.A.quai.map((c) => c.q), [5]);       // la 3e attend
+  // B : la livraison de 40 est arrivée et déchargée ; le reste (5) part du Marché ce tour-ci et arrive au suivant.
+  assert.equal(r.etat.B.bois, 80);
+  assert.deepEqual(r.etat.B.quai.map((c) => [c.q, c.origine]), [[5, 'reste']]);
+  assert.equal(r.etat.B.deniers, 300 - 139 + 22 - 2 + 24);    // transport du reste payé quand il part (120 hab.)
+  const { partie: t } = R.resoudreTour(r, { A: dec(), B: dec({ equipes: { dech: 1 } }), C: dec() });
+  assert.equal(t.etat.B.bois, 83);                            // 85 + 20 pierre = 105 > 100 : moitié des 5 perdue
 });
 
-test('livraison avec écart : réserve juste = manquant relivré', () => {
+test('livraison avec écart : vue à l\'arrivée, réserve juste = manquant relivré', () => {
   for (const reserve of [true, false]) {
+    // L'écart touche l'achat passé au tour 2 : la dernière charrette arrive incomplète (30 reçus sur 40).
     let p = partie(['A', 'B', 'C'], 2, 2);
-    const A = dec({ achats: [{ m: 'pierre', q: 40, charrettes: 2 }], equipes: { champ: 3, dech: 2 }, reserve,
-      registre: { achats: [{ recu: 30 }] } });
-    const res = R.resoudreTour(p, { A, B: dec(), C: dec() });
-    const cas = res.journal.A.registre.cases.find((c) => c.cle === 'achat0.recu');
+    const A = dec({ achats: [{ m: 'pierre', q: 40, charrettes: 2 }], equipes: { champ: 3 } });
+    let res = R.resoudreTour(p, { A, B: dec(), C: dec() });
+    assert.equal(res.partie.etat.A.pierre, 20);               // rien n'est arrivé
+    assert.deepEqual(res.partie.etat.A.quai.map((c) => [c.q, c.nominal]), [[20, 20], [10, 20]]);
+    p = res.partie;
+    // Tour suivant : le bon annonce 40, les charrettes en contiennent 30.
+    const A3 = dec({ equipes: { champ: 3, dech: 2 }, reserve, registre: { recep: { l2_0: 30 } } });
+    res = R.resoudreTour(p, { A: A3, B: dec(), C: dec() });
+    const cas = res.journal.A.registre.cases.find((c) => c.cle === 'recep.l2_0');
     assert.equal(cas.attendu, 30);
     assert.equal(cas.juste, true);
     assert.equal(res.journal.A.registre.cases.find((c) => c.cle === 'reserve').juste, reserve);
     assert.equal(res.partie.etat.A.pierre, 50);
+    assert.equal(res.journal.A.ecart.manque, 10);
     p = res.partie;
+    // La relivraison arrive au tour suivant la réserve.
     const { partie: q } = R.resoudreTour(p, { A: dec({ equipes: { dech: 1 } }), B: dec(), C: dec() });
     assert.equal(q.etat.A.pierre, reserve ? 60 : 50);
     // Une seule fois par ville.
@@ -179,10 +199,14 @@ test('cartes ciblées : incendie, route coupée, commande', () => {
   const { partie: qg } = R.resoudreTour(pg, { A: dec(), B: dec({ equipes: { guet: 1 } }), C: dec() }, { carte: 'incendie', cible: 'B' });
   assert.equal(qg.etat.B.bois, 40);                           // tour gardée : rien ne brûle
   const A = dec({ achats: [{ m: 'bois', q: 20, charrettes: 1 }, { m: 'grain', q: 20, charrettes: 1 }], equipes: { dech: 2 } });
-  const { partie: r } = R.resoudreTour(p, { A, B: dec(), C: dec() }, { carte: 'route_coupee', cible: 'A' });
+  const { partie: r0 } = R.resoudreTour(p, { A, B: dec(), C: dec() });
+  assert.equal(r0.etat.A.quai.length, 2);                     // les achats n'arrivent qu'au tour suivant
+  assert.equal(r0.etat.A.bois, 40);
+  // Tour suivant, route coupée : le bois reste bloqué au quai, le grain se décharge.
+  const { partie: r } = R.resoudreTour(r0, { A: dec({ equipes: { dech: 2 } }), B: dec(), C: dec() }, { carte: 'route_coupee', cible: 'A' });
   assert.equal(r.etat.A.bois, 40);
   assert.equal(r.etat.A.quai.length, 1);
-  assert.equal(r.etat.A.grain, 80 + 20 - 50);
+  assert.equal(r.etat.A.quai[0].m, 'bois');                   // la charrette de bois est restée
   p.etat.C.bats.atelier = 1;
   const { partie: s } = R.resoudreTour(p, { A: dec(), B: dec(), C: dec({ equipes: { atelier: 1 } }) }, { carte: 'commande', cible: 'C' });
   assert.equal(s.etat.C.deniers, 300 + 40 + 22);
